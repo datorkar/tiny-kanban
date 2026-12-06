@@ -4202,6 +4202,8 @@ version = "0.3.12"
 dependencies = [
  "libc",
  "notify-rust",
+ "reqwest",
+ "rustls",
  "serde_json",
  "tauri",
  "tauri-build",

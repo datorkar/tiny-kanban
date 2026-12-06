@@ -124,6 +124,14 @@ body:not(.dragging) .card:hover .ck{display:block}
 #tm #tmReset{background:#8883;color:var(--fg)}
 /* Links in cards */
 .lk{color:var(--acc);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+/* Jira: the issue key before the text (opens the issue), and short messages at the bottom */
+.jk{order:-1;flex:none;margin-right:.45em;font-size:.78em;font-weight:600;color:var(--mute);white-space:nowrap;cursor:pointer}
+.jk:hover{color:var(--acc);text-decoration:underline}
+.jk:empty{display:none}
+#msg{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:12;width:max-content;max-width:calc(100% - 20px);padding:6px 10px;background:var(--card);color:var(--red);border-radius:7px;box-shadow:0 6px 20px #0005;font:12px/1.35 var(--sys);cursor:default}
+#msg.ok{color:var(--fg)}
+#msg[hidden]{display:none}
+#st .ji input[type=password]{letter-spacing:.1em}
 /* Keyboard selection and filter */
 .card.sel{box-shadow:0 0 0 1.5px var(--acc)}
 .card.dim{opacity:.25}
@@ -198,19 +206,37 @@ body.dragging,body.dragging *{cursor:grabbing!important}
 <header id="h" data-tauri-drag-region><span>Tiny Kanban</span><button id="mm" title="Mini mode"></button><button id="up" hidden></button><button id="cg" title="Settings"><svg viewBox="0 0 16 16"><path fill="currentColor" fill-rule="evenodd" d="M6.9 1h2.2l.4 1.9 1.2.5 1.6-1.1 1.6 1.6-1.1 1.6.5 1.2 1.9.4v2.2l-1.9.4-.5 1.2 1.1 1.6-1.6 1.6-1.6-1.1-1.2.5-.4 1.9H6.9l-.4-1.9-1.2-.5-1.6 1.1-1.6-1.6 1.1-1.6-.5-1.2L1 9.1V6.9l1.9-.4.5-1.2-1.1-1.6 1.6-1.6 1.6 1.1 1.2-.5zM8 5.6a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8z"/></svg></button><button id="tp" title="Always on top"><svg viewBox="0 0 16 16"><path d="M5.5 1.5h5l-.8 4.2 2.8 2.8v1.2h-9V8.5l2.8-2.8z" fill="currentColor"/><path d="M8 9.7V15" stroke="currentColor" stroke-width="1.6"/></svg></button><button id="lk" title="Lock"><svg viewBox="0 0 16 16"><rect x="3" y="7" width="10" height="7.5" rx="1.5" fill="currentColor"/><path class="on" d="M5.2 7V5a2.8 2.8 0 0 1 5.6 0v2" fill="none" stroke="currentColor" stroke-width="1.7"/><path class="off" d="M5.2 7V5a2.8 2.8 0 0 1 5.5-.8" fill="none" stroke="currentColor" stroke-width="1.7"/></svg></button><button id="mn" title="Minimise">&#8211;</button><button id="cl" title="Close">&#215;</button></header>
 <div id="b"></div>
 <span id="g" hidden></span>
-<div id="z" class="card" hidden><span class="t"></span><span class="due"></span><button class="x" title="Archive">×</button><span class="ck"><svg viewBox="0 0 16 16"><circle class="face" cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path class="hd" d="M8 8V3.9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="8" r="1.1" fill="currentColor"/></svg></span></div>
+<div id="z" class="card" hidden><span class="t"></span><span class="jk" title="Open in Jira"></span><span class="due"></span><button class="x" title="Archive">×</button><span class="ck"><svg viewBox="0 0 16 16"><circle class="face" cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path class="hd" d="M8 8V3.9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="8" r="1.1" fill="currentColor"/></svg></span></div>
 <div id="tm" hidden>
 <div class="run"><span id="tmLeft"></span><button id="tmX">Clear</button></div>
 <div class="set"><input id="tmIn" placeholder="25, 1h30, 15:00, fri, 14/11" aria-label="Timer or deadline" spellcheck="false" autocomplete="off"><button id="tmGo">Set</button></div>
 <div class="hint" id="tmHint"></div>
 <div class="trk" hidden><span id="tmTrk"></span><button id="tmReset" title="Set the tracked time back to zero">Reset</button></div>
 </div>
+<div id="msg" hidden></div>
 <div id="fl" hidden><input id="flIn" placeholder="Filter cards…" spellcheck="false" aria-label="Filter cards"><span id="flN"></span></div>
 <div id="st" hidden><div class="sb" hidden></div>
 <h3>Board</h3>
 <div class="cr bd"><select id="bdSel" aria-label="Board"></select><button id="bdRn" title="Rename board"><svg viewBox="0 0 16 16"><path d="M11 2.5l2.5 2.5L5.5 13H3v-2.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg></button><button class="rm" id="bdX" title="Delete board">×</button></div>
 <input id="bdIn" placeholder="Name, then Enter" aria-label="Board name" spellcheck="false" autocomplete="off" maxlength="40" hidden>
 <div class="note err" id="bdErr" hidden></div>
+<div class="os-only ji">
+<h3>Jira</h3>
+<div id="jiOff">
+<div class="cr"><input id="jiSite" placeholder="yourteam.atlassian.net" aria-label="Jira address" spellcheck="false" autocomplete="off"></div>
+<div class="cr"><input id="jiMail" placeholder="Email" aria-label="Jira email" spellcheck="false" autocomplete="off"></div>
+<div class="cr"><input id="jiTok" type="password" placeholder="API token" aria-label="Jira API token" autocomplete="off"></div>
+<button class="add-col" id="jiGo">Connect</button>
+<div class="note">Make a token at id.atlassian.com → Security → API tokens. Jira Server: leave the email empty and use a personal access token.</div>
+</div>
+<div id="jiOn" hidden>
+<div class="cr bd"><select id="jiBd" aria-label="Jira board"></select><button id="jiNow" title="Sync now"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 0 1-8.9 3.1M3 8a5 5 0 0 1 8.9-3.1"/><path d="M12.2 2.2v2.9H9.3M3.8 13.8v-2.9h2.9"/></svg></button></div>
+<label class="chk"><input type="checkbox" id="jiLog"> Log tracked time to Jira</label>
+<div class="note" id="jiInfo"></div>
+<button class="add-col" id="jiOut">Disconnect</button>
+</div>
+<div class="note err" id="jiErr" hidden></div>
+</div>
 <h3>Opacity</h3>
 <div class="op"><input id="opIn" type="range" min="30" max="100" step="10" value="100" aria-label="Opacity"><b id="opOut">100%</b></div>
 <h3>Columns</h3>
@@ -255,11 +281,12 @@ let lists = [], counts = [], timer;
 const win = window.__TAURI__ && window.__TAURI__.window.getCurrentWindow();
 document.getElementById('mn').onclick = () => win && win.minimize();
 document.getElementById('cl').onclick = async () => {
+  await jiraSettle();
   if (timer) { clearTimeout(timer); await save(); }
   win ? win.close() : window.close();
 };
 
-if (win) win.onCloseRequested(async () => { clearTimeout(timer); await save(); });
+if (win) win.onCloseRequested(async () => { await jiraSettle(); clearTimeout(timer); await save(); });
 
 // Boards: the main one ('') and any number of named ones, one open at a time.
 // The board settings (theme, opacity and so on) are saved into whichever is open.
@@ -304,6 +331,7 @@ function colsData() {
     track: col.dataset.track === '1',
     cards: [...col.querySelectorAll('.list > .card')].map(c => {
       const o = { t: c.firstChild.textContent };
+      if (c.dataset.k) { o.k = c.dataset.k; o.js = c.dataset.js || '' }
       if (+c.dataset.ms) o.ms = +c.dataset.ms;
       if (+c.dataset.since) o.since = +c.dataset.since;
       if (+c.dataset.due) {
@@ -319,7 +347,7 @@ function save() {
   timer = 0;
   const cols = colsData(), bc = document.body.classList;
   beat = Date.now();
-  return persist(JSON.stringify({ at: beat, mini: bc.contains('mini'), locked: bc.contains('locked'), ontop: bc.contains('ontop'), opacity, theme, accent, keys, cols, archive }));
+  return persist(JSON.stringify({ at: beat, mini: bc.contains('mini'), locked: bc.contains('locked'), ontop: bc.contains('ontop'), opacity, theme, accent, keys, cols, archive, jira: jcfg || undefined }));
 }
 function sync() {
   setTimeout(pushTimers);
@@ -335,6 +363,7 @@ function sync() {
     lastPush = Date.now();
   }
   lastBoard = cur;
+  jiraAfterSync();
   if (!FL.hidden) applyFilter();
   if (sel && !sel.isConnected) sel = null;
   lists.forEach(thumb);
@@ -347,9 +376,10 @@ function sync() {
 function card(v) {
   const o = typeof v === 'string' ? { t: v } : v, c = document.createElement('div');
   c.className = 'card';
-  c.innerHTML = '<span class="t"></span><span class="due"></span><button class="x" title="Archive">×</button><span class="ck"><svg viewBox="0 0 16 16"><circle class="face" cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path class="hd" d="M8 8V3.9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="8" r="1.1" fill="currentColor"/></svg></span>';
+  c.innerHTML = '<span class="t"></span><span class="jk" title="Open in Jira"></span><span class="due"></span><button class="x" title="Archive">×</button><span class="ck"><svg viewBox="0 0 16 16"><circle class="face" cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path class="hd" d="M8 8V3.9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="8" r="1.1" fill="currentColor"/></svg></span>';
   c.firstChild.textContent = o.t;
   linkify(c.firstChild);
+  if (o.k) { c.dataset.k = c.children[1].textContent = o.k; c.dataset.js = o.js || '' }
   if (o.ms) c.dataset.ms = o.ms;
   if (o.since) c.dataset.since = o.since;
   if (o.due && o.id) {
@@ -448,11 +478,15 @@ function addColumn(o, before = null) {
 }
 
 function build(data) {
+  jcfg = data && data.jira && data.jira.board ? data.jira : null;
+  if (jcfg) jcfg.logged = jcfg.logged || {};
+  jWhere = new Map(); jGen++; jStatus = new Map(); jTouched = new Map();
   const cols = data && Array.isArray(data.cols) && data.cols.length ? data.cols : DEFAULT_COLS;
   // Boards saved before columns were configurable: Doing tracks time.
   for (const c of cols) addColumn({ ...c, track: c.track ?? /^doing$/i.test(c.name) });
   pause(data && data.at || Date.now(), Date.now()); // the app was closed in between
   sync();
+  if (jcfg) setTimeout(jiraPull);
 }
 
 // Clear a column: a trash can shows when the mouse is near the column's
@@ -486,6 +520,7 @@ B.addEventListener('click', e => {
   if (ck) return openTimer(ck.closest('.card'), ck);
   if (e.target.classList.contains('x')) return archiveCard(e.target.parentNode);
   if (lk && !justDragged) return openLink(lk.dataset.href);
+  if (e.target.closest('.jk') && !justDragged) return openIssue(e.target.closest('.jk').textContent);
   if (!justDragged) select(e.target.closest('.list > .card'));
 });
 
@@ -587,6 +622,7 @@ B.addEventListener('pointerover', e => {
   Z.firstChild.textContent = c.firstChild.textContent;
   linkify(Z.firstChild);
   Z.querySelector('.due').textContent = c.querySelector('.due').textContent;
+  Z.querySelector('.jk').textContent = c.querySelector('.jk').textContent;
   Z.className = c.className;
   const w = Math.min(r.width * k, innerWidth - 8);
   Z.style.cssText = `width:${w}px;transition:none;transform:none`;
@@ -608,7 +644,11 @@ Z.addEventListener('pointerdown', e => {
   d = { c: zc, sx: e.clientX, sy: e.clientY, on: false, from: Z.getBoundingClientRect() };
 });
 addEventListener('pointermove', () => { if (d && d.on && !Z.hidden) hideZoom() });
-Z.addEventListener('click', e => { const lk = e.target.closest('.lk'); if (lk && !justDragged) openLink(lk.dataset.href) });
+Z.addEventListener('click', e => {
+  const lk = e.target.closest('.lk');
+  if (lk && !justDragged) openLink(lk.dataset.href);
+  else if (e.target.closest('.jk') && !justDragged) openIssue(e.target.closest('.jk').textContent);
+});
 Z.addEventListener('dblclick', () => { const c = zc; hideZoom(); edit(c && c.querySelector('.t')) });
 Z.addEventListener('wheel', e => { const l = zc && zc.parentNode; hideZoom(); if (l) l.scrollBy(0, e.deltaY) }, { passive: true });
 addEventListener('pointercancel', end);
@@ -775,6 +815,7 @@ function renderSettings() {
     paint();
     tr.onclick = () => { col.dataset.track = col.dataset.track === '1' ? '' : '1'; paint(); sync(); };
     rm.disabled = cols.length < 2;
+    if (jcfg) { name.readOnly = true; name.title = 'Named after the Jira board'; rm.hidden = true; r.children[0].style.visibility = 'hidden' }
     rm.onclick = () => {
       const to = (col.previousElementSibling || col.nextElementSibling).querySelector('.list');
       to.append(...col.querySelectorAll('.list > .card'));
@@ -782,7 +823,8 @@ function renderSettings() {
     };
     stc.append(r);
   });
-  paintTheme(); paintAccent(); paintKeys(); renderArchive(); renderBoards();
+  document.getElementById('stAdd').hidden = !!jcfg;
+  paintTheme(); paintAccent(); paintKeys(); renderArchive(); renderBoards(); renderJira();
   if (invoke) invoke('autostart', {}).then(v => { auto.checked = v }, () => { auto.disabled = true });
 }
 
@@ -831,6 +873,7 @@ bdIn.onkeydown = async e => {
 };
 bdIn.onblur = () => { if (!bdIn.hidden) { bdIn.hidden = true; bdErr.hidden = true; bdSel.value = board } };
 async function openBoard(name, deleted) {
+  await jiraSettle();
   if (timer && !deleted) { clearTimeout(timer); await save(); }
   let data = null;
   try { data = JSON.parse(await loadBoard(name) || 'null') } catch (_) {}
@@ -1164,7 +1207,8 @@ function openTimer(card, anchor) {
   hint();
   const tracked = elapsed(card);
   TM.querySelector('.trk').hidden = !tracked;
-  document.getElementById('tmTrk').textContent = `Tracked ${fmt(tracked)}`;
+  const lg = jcfg && card.dataset.k && jcfg.logged[card.dataset.k];
+  document.getElementById('tmTrk').textContent = `Tracked ${fmt(tracked)}` + (lg ? ` · ${fmt(lg)} logged in Jira` : '');
   TM.hidden = false;
   const r = anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : anchor, w = TM.offsetWidth, h = TM.offsetHeight;
   TM.style.left = Math.max(4, Math.min(r.right - w, innerWidth - w - 4)) + 'px';
@@ -1200,6 +1244,7 @@ tmIn.addEventListener('keydown', e => { if (e.key === 'Enter') startTimer() });
 document.getElementById('tmReset').onclick = () => {
   if (!tmCard) return;
   delete tmCard.dataset.ms;
+  if (jcfg && tmCard.dataset.k) delete jcfg.logged[tmCard.dataset.k]; // starts again from zero; what's in Jira stays
   if (+tmCard.dataset.since) tmCard.dataset.since = Date.now();
   hideTimer(); sync();
 };
@@ -1287,6 +1332,7 @@ function archived(c) {
   const since = +c.dataset.since || 0, ms = (+c.dataset.ms || 0) + (since ? Date.now() - since : 0);
   const o = { t: c.firstChild.textContent, col: c.closest('.col') ? c.closest('.col').querySelector('h2 span').textContent : '', at: Date.now() };
   if (ms) o.ms = ms;
+  if (c.dataset.k) { o.k = c.dataset.k; o.js = c.dataset.js || '' }
   archive.unshift(o);
   c.remove();
 }
@@ -1345,6 +1391,286 @@ if (invoke) {
   setTimeout(checkUpdate, 3000); setInterval(checkUpdate, 6 * 3600e3);
   invoke('updates_disabled').then(off => { document.getElementById('managed').hidden = !off });
 }
+
+// Jira sync (desktop app only). A board linked to a Jira board gets Jira's
+// columns and the issues on it: the active sprint (scrum) or what's not done or
+// changed in the last two weeks (kanban). Each issue is a card with its key and
+// a few words of its summary. Moving a card moves the issue; when Jira won't
+// allow the move the card goes back. Tracked time can be logged on the issue
+// when the card stops (leaves a timed column).
+// The board remembers in jira.logged how much of each card's time is in Jira;
+// that's kept out of undo, so undoing can't log time twice.
+var jcfg = null, jWhere = new Map(), jGen = 0, jAcct = null, jBoards = null, jCats = null;
+var jStatus = new Map(), jTouched = new Map(), jPending = new Set(), jLogging = new Set(), jBusy = new Set();
+var jQuiet = false, jPulling = false, jBackoff = 0, jLogT = 0, jLastErr = '';
+const jiOff = document.getElementById('jiOff'), jiOn = document.getElementById('jiOn'), jiErr = document.getElementById('jiErr');
+const jiBd = document.getElementById('jiBd'), jiLog = document.getElementById('jiLog'), jiInfo = document.getElementById('jiInfo');
+const msgEl = document.getElementById('msg');
+let msgT = 0;
+function toast(text, ok) {
+  msgEl.textContent = text; msgEl.classList.toggle('ok', !!ok); msgEl.hidden = false;
+  clearTimeout(msgT); msgT = setTimeout(() => { msgEl.hidden = true }, ok ? 2500 : 6000);
+}
+msgEl.onclick = () => { msgEl.hidden = true };
+
+function jget(method, path, body) {
+  const p = invoke('jira', { method, path, body: body ? JSON.stringify(body) : null })
+    .then(t => { try { return t ? JSON.parse(t) : {} } catch (_) { return {} } });
+  jBusy.add(p); p.finally(() => jBusy.delete(p)).catch(() => {});
+  return p;
+}
+// Before closing or switching boards: give requests in flight a moment, so a
+// logged worklog is saved as logged.
+async function jiraSettle() {
+  if (!jBusy.size) return;
+  await Promise.race([Promise.allSettled([...jBusy]), new Promise(r => setTimeout(r, 4000))]);
+}
+function openIssue(key) { if (jAcct && key) openLink(`https://${jAcct[0]}/browse/${encodeURIComponent(key)}`) }
+const colName = col => col.querySelector('h2 span').textContent;
+const byKey = k => B.querySelector(`.card[data-k="${CSS.escape(k)}"]`);
+
+// "[Web] Fix the login button not working on Safari" -> "Fix login button working"
+const STOP = new Set('a an the to of for in on at by and or with from into as is are be been was were it its this that these those when should must can could would will we i you our your my not no please'.split(' '));
+function shortTitle(s) {
+  const clean = s.replace(/\[[^\]]*\]|\([^)]*\)/g, ' ').replace(/^\s*[\w-]+:\s+/, '');
+  const all = clean.split(/\s+/).filter(Boolean);
+  const kept = all.filter(w => !STOP.has(w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')));
+  const words = (kept.length ? kept : all).slice(0, 4).join(' ');
+  return words || s.slice(0, 40);
+}
+
+// Called from sync(): notice moved cards, and look for time to log.
+function jiraAfterSync() {
+  if (!jcfg) return;
+  const now = new Map();
+  for (const c of B.querySelectorAll('.list > .card[data-k]')) now.set(c.dataset.k, colName(c.closest('.col')));
+  if (!jQuiet) for (const [k, to] of now) {
+    const from = jWhere.get(k);
+    if (from !== undefined && from !== to) jiraMove(k, from, to);
+  }
+  jWhere = now;
+  if (jcfg.log) { clearTimeout(jLogT); jLogT = setTimeout(jiraLog, 1500) }
+}
+
+async function jiraMove(key, from, to) {
+  const gen = jGen, cfg = jcfg, before = undos[undos.length - 1];
+  const c0 = byKey(key), fromIdx = c0 ? [...c0.parentNode.children].indexOf(c0) : -1;
+  const target = cfg.cols.find(c => c.name === to);
+  jPending.add(key); jTouched.set(key, Date.now());
+  let err = '';
+  try {
+    if (!target || !target.st.length) err = `“${to}” isn't a column on the Jira board`;
+    else if (!target.st.includes(jStatus.get(key))) {
+      const r = await jget('GET', `/rest/api/2/issue/${encodeURIComponent(key)}/transitions`);
+      const t = (r.transitions || []).find(t => t.to && target.st.includes(String(t.to.id)));
+      if (!t) err = `Jira doesn't allow moving ${key} to ${to}`;
+      else {
+        await jget('POST', `/rest/api/2/issue/${encodeURIComponent(key)}/transitions`, { transition: { id: t.id } });
+        jStatus.set(key, String(t.to.id));
+      }
+    }
+  } catch (e) { err = `Couldn't move ${key} to ${to}: ${e}` }
+  jPending.delete(key); jTouched.set(key, Date.now());
+  if (!err || gen !== jGen) return;
+  toast(err);
+  const c = byKey(key);
+  if (!c || colName(c.closest('.col')) !== to) return; // moved again since
+  jQuiet = true;
+  try {
+    if (undos.length && undos[undos.length - 1] === before && before !== undefined && JSON.parse(before).cols.some(col => col.name === from && col.cards.some(x => x.k === key))) {
+      // Nothing else changed since the move: the same as Ctrl+Z, and the redo-free stack stays tidy.
+      undo();
+    } else {
+      const col = [...B.children].find(col => colName(col) === from);
+      if (col) {
+        const list = col.querySelector('.list');
+        list.insertBefore(c, list.children[fromIdx] || null);
+        restoring = true; sync(); restoring = false;
+      }
+    }
+  } finally { jQuiet = false }
+}
+
+// Worklogs: time a card has tracked beyond what's logged, once its clock has stopped.
+async function jiraLog() {
+  if (!jcfg || !jcfg.log || !invoke || Date.now() < jBackoff) return;
+  const cfg = jcfg, gen = jGen, have = new Map();
+  for (const o of archive) if (o.k && o.ms) have.set(o.k, o.ms);
+  for (const c of B.querySelectorAll('.list > .card[data-k]')) if (!+c.dataset.since) have.set(c.dataset.k, +c.dataset.ms || 0);
+  for (const [k, ms] of have) {
+    const un = ms - (cfg.logged[k] || 0);
+    if (un < 60e3 || jLogging.has(k)) continue;
+    const secs = Math.round(un / 60e3) * 60;
+    jLogging.add(k);
+    try {
+      await jget('POST', `/rest/api/2/issue/${encodeURIComponent(k)}/worklog`, {
+        timeSpentSeconds: secs,
+        started: new Date(Date.now() - un).toISOString().replace('Z', '+0000'),
+        comment: 'Logged from Tiny Kanban'
+      });
+      cfg.logged[k] = (cfg.logged[k] || 0) + secs * 1000;
+      if (gen === jGen) { clearTimeout(timer); timer = setTimeout(save, 120) }
+      toast(`Logged ${fmt(secs * 1000)} on ${k}`, true);
+    } catch (e) {
+      jBackoff = Date.now() + 5 * 60e3;
+      toast(`Couldn't log time on ${k}: ${e}`);
+      break;
+    } finally { jLogging.delete(k) }
+  }
+}
+
+async function jiraPages(path, key, max = 500) {
+  const out = [];
+  for (let at = 0; at < max;) {
+    const r = await jget('GET', `${path}${path.includes('?') ? '&' : '?'}startAt=${at}&maxResults=100`);
+    const items = r[key] || [];
+    out.push(...items);
+    at += items.length;
+    if (!items.length || r.isLast || (r.total !== undefined && at >= r.total)) return out;
+  }
+  throw 'too many issues on the board (more than 500)';
+}
+
+// Bring the board in line with Jira.
+async function jiraPull(byHand) {
+  if (!jcfg || !invoke || !jAcct || jPulling) return;
+  const gen = jGen, cfg = jcfg, started = Date.now();
+  jPulling = true;
+  try {
+    const id = encodeURIComponent(cfg.board);
+    const conf = await jget('GET', `/rest/agile/1.0/board/${id}/configuration`);
+    const jcols = ((conf.columnConfig || {}).columns || [])
+      .map(c => ({ name: (c.name || '').trim() || 'Untitled', st: (c.statuses || []).map(s => String(s.id)) }))
+      .filter(c => c.st.length);
+    if (!jcols.length) throw 'the Jira board has no columns with statuses';
+    if (!cfg.type) cfg.type = (await jget('GET', `/rest/agile/1.0/board/${id}`)).type || 'kanban';
+    let issues = [], noSprint = false;
+    const fields = 'fields=summary,status';
+    if (cfg.type === 'scrum') {
+      const sprints = await jiraPages(`/rest/agile/1.0/board/${id}/sprint?state=active`, 'values');
+      if (!sprints.length) noSprint = true;
+      for (const s of sprints) issues.push(...await jiraPages(`/rest/agile/1.0/sprint/${encodeURIComponent(s.id)}/issue?${fields}`, 'issues'));
+    } else {
+      const jql = encodeURIComponent('statusCategory != Done OR updated >= -14d ORDER BY Rank');
+      issues = await jiraPages(`/rest/agile/1.0/board/${id}/issue?${fields}&jql=${jql}`, 'issues');
+    }
+    const names = new Set(jcols.map(c => c.name)), isNew = !cfg.cols.length;
+    if (!jCats && [...jcols].some(c => !cfg.cols.some(o => o.name === c.name))) {
+      try { jCats = new Map((await jget('GET', '/rest/api/2/status')).map(s => [String(s.id), (s.statusCategory || {}).key])) } catch (_) { jCats = new Map() }
+    }
+    if (gen !== jGen) return;
+    // Not while you're dragging or typing in a card: try again shortly.
+    if ((d && d.on) || B.querySelector('[contenteditable=true],[contenteditable=plaintext-only]')) { setTimeout(() => jiraPull(byHand), 5000); return }
+
+    const beforeJson = JSON.stringify({ cols: colsData(), archive });
+    const colsChanged = JSON.stringify(cfg.cols.map(c => c.name)) !== JSON.stringify(jcols.map(c => c.name));
+    const seen = new Set();
+    jQuiet = true; restoring = true;
+    try {
+      // Columns: Jira's, in Jira's order. Matching names keep their cards and
+      // time tracking; on first link "in progress" columns track time.
+      const have = new Map([...B.children].map(col => [colName(col), col]));
+      const ordered = jcols.map(jc => have.get(jc.name) || addColumn({
+        name: jc.name, track: !!jCats && jc.st.every(s => jCats.get(s) === 'indeterminate')
+      }));
+      for (const col of [...B.children]) if (!names.has(colName(col))) {
+        ordered[0].querySelector('.list').append(...col.querySelectorAll('.list > .card'));
+        col.remove();
+      }
+      B.append(...ordered);
+      cfg.cols = jcols;
+      const colOf = new Map();
+      for (const jc of jcols) for (const s of jc.st) if (!colOf.has(s)) colOf.set(s, jc.name);
+      const archivedKeys = new Set(archive.filter(o => o.k).map(o => o.k));
+      for (const is of issues) {
+        const f = is.fields || {}, st = f.status ? String(f.status.id) : '', to = colOf.get(st), key = is.key;
+        if (!key || !to) continue;
+        seen.add(key);
+        if (jPending.has(key) || (jTouched.get(key) || 0) > started) continue;
+        jStatus.set(key, st);
+        if (archivedKeys.has(key)) continue;
+        const summary = f.summary || key, list = ordered[jcols.findIndex(c => c.name === to)].querySelector('.list');
+        let c = byKey(key);
+        if (!c) { list.append(card({ t: shortTitle(summary), k: key, js: summary })); continue }
+        if (c.dataset.js !== summary) { c.firstChild.textContent = shortTitle(summary); linkify(c.firstChild); c.dataset.js = summary }
+        if (c.parentNode !== list) list.append(c);
+      }
+      // Issues that left the board (or the sprint) go to the archive, with their time.
+      if (!noSprint) for (const c of [...B.querySelectorAll('.list > .card[data-k]')]) {
+        if (!seen.has(c.dataset.k) && !jPending.has(c.dataset.k)) { if (c === sel) select(null); archived(c) }
+      }
+      sync();
+    } finally { jQuiet = false; restoring = false }
+    if (JSON.stringify({ cols: colsData(), archive }) !== beforeJson) { undos = []; lastPush = 0 } // undo would fight Jira
+    cfg.synced = Date.now();
+    jiErr.hidden = true; jLastErr = '';
+    if (noSprint && (byHand || isNew)) toast('No active sprint on this Jira board');
+    else if (byHand) toast(`Synced ${seen.size} issue${seen.size === 1 ? '' : 's'}`, true);
+    if (!st.hidden) { if (colsChanged || isNew) renderSettings(); else { renderArchive(); renderJira() } }
+  } catch (e) {
+    const m = `Jira sync: ${e}`;
+    jiErr.textContent = m; jiErr.hidden = false;
+    if (byHand || m !== jLastErr) toast(m);
+    jLastErr = m;
+  } finally { jPulling = false }
+}
+setInterval(() => { if (jcfg && !document.hidden) jiraPull() }, 120e3);
+addEventListener('focus', () => { if (jcfg && Date.now() - (jcfg.synced || 0) > 30e3) jiraPull() });
+
+// Settings
+async function jiraBoards() {
+  if (!jBoards) jBoards = (await jiraPages('/rest/agile/1.0/board', 'values', 1000)).map(b => ({ id: String(b.id), name: b.name + (b.location && b.location.projectKey ? ` (${b.location.projectKey})` : '') }));
+  return jBoards;
+}
+async function renderJira() {
+  if (!invoke) return;
+  jiOff.hidden = !!jAcct; jiOn.hidden = !jAcct;
+  if (!jAcct) return;
+  const cur = jcfg ? String(jcfg.board) : '';
+  const opts = list => {
+    const all = [...list];
+    if (jcfg && !all.some(b => b.id === cur)) all.unshift({ id: cur, name: jcfg.name || `Board ${cur}` });
+    jiBd.replaceChildren(new Option('Not linked to Jira', ''), ...all.map(b => new Option(b.name, b.id)));
+    jiBd.value = cur;
+  };
+  opts(jBoards || []);
+  jiLog.checked = !!(jcfg && jcfg.log); jiLog.disabled = !jcfg;
+  document.getElementById('jiNow').disabled = !jcfg;
+  jiInfo.textContent = `Connected${jAcct[1] ? ' as ' + jAcct[1] : ''} to ${jAcct[0]}` +
+    (jcfg && jcfg.synced ? ` · synced ${hm(new Date(jcfg.synced))}` : '') +
+    (jcfg ? '' : '. Linking gives this board the Jira board’s columns; best on a new, empty board.');
+  if (!jBoards) try { opts(await jiraBoards()) } catch (e) { jiErr.textContent = `Couldn't list Jira boards: ${e}`; jiErr.hidden = false }
+}
+document.getElementById('jiGo').onclick = async () => {
+  const site = document.getElementById('jiSite'), mail = document.getElementById('jiMail'), tok = document.getElementById('jiTok');
+  jiErr.hidden = true;
+  try {
+    const name = await invoke('jira_connect', { site: site.value, email: mail.value, token: tok.value });
+    tok.value = '';
+    jAcct = await invoke('jira_account'); jBoards = null;
+    toast(`Connected to Jira as ${name}`, true);
+    renderJira();
+  } catch (e) { jiErr.textContent = String(e); jiErr.hidden = false }
+};
+for (const id of ['jiSite', 'jiMail', 'jiTok']) document.getElementById(id).addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('jiGo').click() });
+document.getElementById('jiOut').onclick = async () => {
+  try { await invoke('jira_disconnect') } catch (_) {}
+  jAcct = null; jBoards = null; jiErr.hidden = true; renderJira();
+};
+document.getElementById('jiNow').onclick = () => jiraPull(true);
+jiLog.onchange = () => { if (jcfg) { jcfg.log = jiLog.checked; jBackoff = 0; sync() } };
+jiBd.onchange = () => {
+  jiErr.hidden = true;
+  if (!jiBd.value) jcfg = null; // the cards keep their keys; they just stop syncing
+  else {
+    const b = (jBoards || []).find(b => b.id === jiBd.value);
+    jcfg = { board: jiBd.value, name: b ? b.name : '', log: false, cols: [], logged: {} };
+    jGen++; jStatus = new Map(); jTouched = new Map();
+  }
+  sync(); renderSettings();
+  if (jcfg) jiraPull(true);
+};
+if (invoke) invoke('jira_account').then(a => { jAcct = a || null; if (jcfg) jiraPull() }, () => {});
 
 // Load
 (async () => {

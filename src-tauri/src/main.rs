@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod efficiency;
+mod jira;
 mod policy;
 mod timers;
 
@@ -509,6 +510,10 @@ fn main() {
             set_shortcuts,
             timers::set_timers,
             open_url,
+            jira::jira,
+            jira::jira_connect,
+            jira::jira_account,
+            jira::jira_disconnect,
             updates_disabled
         ])
         .run(tauri::generate_context!())
