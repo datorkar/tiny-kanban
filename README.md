@@ -46,12 +46,15 @@ browser.
   Both can be changed in settings.
 - **Looks:** system/light/dark theme and four accent colours. No title bar, just a thin strip to drag.
 - **Boards:** pick, make, rename (✎) or delete (×, click twice) boards at the top of settings. One is open at a time.
-- **Jira (test):** connect in settings with your site, email and an API token, then link a board to a Jira board. The
-  board takes the Jira board's columns and its issues (the active sprint, or for kanban what isn't done or changed
-  in the last two weeks), each as its key and a few words of the summary. Moving a card moves the issue; if Jira
-  doesn't allow the move, the card goes back and says why. Optionally, tracked time is logged on the issue when the
-  card stops. It syncs every two minutes and on ↻. The token is kept in `jira.json` in the app's data folder,
-  readable only by your user account.
+- **Jira (test):** connect in settings to Jira Cloud (site, email and API token) or a self-hosted Jira Server / Data
+  Center (its address, e.g. `jira.company.com` or `company.com/jira`, and a personal access token), then link a board
+  to a Jira board. The board takes the Jira board's columns and its issues (the active sprint, or for kanban what
+  isn't done or changed in the last two weeks), optionally only the ones assigned to you, each as its key and a few
+  words of the summary. Moving a card moves the issue; if Jira doesn't allow the move, the card goes back and says
+  why. Optionally, tracked time is logged on the issue when the card stops. It syncs every two minutes and on ↻.
+  Tiny Kanban only ever moves issues and logs time: it can't create, edit or delete anything in Jira, and archiving
+  or deleting a card never touches the issue. The token is kept in `jira.json` in the app's data folder, readable
+  only by your user account.
 - **Remembers everything:** board, settings, and window position and size. It can launch at login.
 - **Updates itself** from GitHub Releases (signed); an **Update** button appears when there's a new version.
 

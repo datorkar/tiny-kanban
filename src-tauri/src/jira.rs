@@ -5,6 +5,10 @@
 //! this user on macOS and Linux (Windows keeps app data per user already).
 //! With an email it's a Jira Cloud API token (basic auth); without one it's a
 //! personal access token for Jira Server / Data Center (bearer auth).
+//!
+//! The page can read anything, but it can only change two things: move an
+//! issue (a transition) and log time on it (a worklog). Every other change,
+//! deleting included, is refused here, whatever the page asks for.
 
 use std::{fs, sync::OnceLock, time::Duration};
 use serde_json::{json, Value};
@@ -15,6 +19,7 @@ fn file(app: &AppHandle) -> Result<std::path::PathBuf, String> {
 }
 
 struct Login {
+    /// Base address, e.g. "https://team.atlassian.net" or "https://company.com/jira".
     site: String,
     email: String,
     token: String,
@@ -23,7 +28,8 @@ struct Login {
 fn read_login(app: &AppHandle) -> Option<Login> {
     let v: Value = serde_json::from_str(&fs::read_to_string(file(app).ok()?).ok()?).ok()?;
     let s = |k: &str| v[k].as_str().unwrap_or_default().to_owned();
-    Some(Login { site: s("site"), email: s("email"), token: s("token") }).filter(|l| !l.site.is_empty() && !l.token.is_empty())
+    let site = clean_site(&s("site")).unwrap_or_default();
+    Some(Login { site, email: s("email"), token: s("token") }).filter(|l| !l.site.is_empty() && !l.token.is_empty())
 }
 
 fn write_login(app: &AppHandle, l: &Login) -> Result<(), String> {
@@ -38,12 +44,55 @@ fn write_login(app: &AppHandle, l: &Login) -> Result<(), String> {
     f.write_all(text.as_bytes()).map_err(|e| e.to_string())
 }
 
-/// "https://team.atlassian.net/jira/software/..." -> "team.atlassian.net".
+/// The base address of the Jira site, from whatever was pasted:
+/// "team.atlassian.net/jira/software/projects/ABC/boards/7" -> "https://team.atlassian.net",
+/// "jira.company.com:8443/jira/secure/Dashboard.jspa" -> "https://jira.company.com:8443/jira".
+/// A self-hosted Jira can live under a path (the "context path"); it's kept,
+/// up to the first part that belongs to a Jira page. Plain http only when typed.
 fn clean_site(site: &str) -> Result<String, String> {
-    let s = site.trim().trim_start_matches("https://").trim_start_matches("http://");
-    let host = s.split('/').next().unwrap_or_default().to_lowercase();
-    let ok = !host.is_empty() && !host.starts_with(['.', '-']) && host.chars().all(|c| c.is_ascii_alphanumeric() || ".-:".contains(c));
-    if ok { Ok(host) } else { Err("That doesn't look like a Jira address".into()) }
+    let s = site.trim();
+    let (scheme, rest) = match s.split_once("://") {
+        Some((sc, r)) if sc.eq_ignore_ascii_case("http") => ("http", r),
+        Some((sc, r)) if sc.eq_ignore_ascii_case("https") => ("https", r),
+        Some(_) => return Err("The Jira address should start with https://".into()),
+        None => ("https", s),
+    };
+    let rest = rest.split(['?', '#']).next().unwrap_or_default();
+    let mut parts = rest.split('/');
+    let host = parts.next().unwrap_or_default().to_lowercase();
+    let host_ok = !host.is_empty() && !host.starts_with(['.', '-', ':']) && host.chars().all(|c| c.is_ascii_alphanumeric() || ".-:[]".contains(c));
+    if !host_ok {
+        return Err("That doesn't look like a Jira address".into());
+    }
+    // Where a Jira page starts, the base address ends. Cloud pages are under
+    // "/jira/<area>/…"; elsewhere "/jira" is a server's context path.
+    const PAGES: [&str; 8] = ["secure", "browse", "projects", "rest", "plugins", "issues", "servicedesk", "login.jsp"];
+    const CLOUD: [&str; 10] = ["software", "servicedesk", "core", "your-work", "projects", "dashboards", "people", "plans", "filters", "for-you"];
+    let parts: Vec<&str> = parts.collect();
+    let mut path = String::new();
+    for (i, p) in parts.iter().enumerate() {
+        let low = p.to_ascii_lowercase();
+        let next = parts.get(i + 1).map(|n| n.to_ascii_lowercase()).unwrap_or_default();
+        let page = PAGES.contains(&low.as_str()) || (low == "jira" && CLOUD.contains(&next.as_str()));
+        if p.is_empty() || page || low.ends_with(".jspa") || low.ends_with(".jsp") {
+            break;
+        }
+        if !p.chars().all(|c| c.is_ascii_alphanumeric() || "-_.~".contains(c)) || p.starts_with('.') {
+            return Err("That doesn't look like a Jira address".into());
+        }
+        path.push('/');
+        path.push_str(p);
+    }
+    Ok(format!("{scheme}://{host}{path}"))
+}
+
+/// The only changes allowed: POST /rest/api/2/issue/{KEY}/transitions (move it)
+/// and POST /rest/api/2/issue/{KEY}/worklog (log time).
+fn allowed_write(path: &str) -> bool {
+    let Some(rest) = path.strip_prefix("/rest/api/2/issue/") else { return false };
+    let Some((key, what)) = rest.split_once('/') else { return false };
+    let key_ok = !key.is_empty() && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    key_ok && (what == "transitions" || what == "worklog")
 }
 
 fn client() -> &'static reqwest::Client {
@@ -61,18 +110,18 @@ fn client() -> &'static reqwest::Client {
 }
 
 async fn request(l: &Login, method: &str, path: &str, body: Option<String>) -> Result<String, String> {
-    let method = match method {
-        "GET" => reqwest::Method::GET,
-        "POST" => reqwest::Method::POST,
-        "PUT" => reqwest::Method::PUT,
-        _ => return Err("unsupported method".into()),
-    };
     // Only Jira's REST API on the site you connected to.
-    if !path.starts_with("/rest/") || path.contains("..") || path.chars().any(|c| c.is_whitespace() || c == '#') {
+    if !path.starts_with("/rest/") || path.contains("..") || path.chars().any(|c| c.is_whitespace() || c == '#' || c == '\\') {
         return Err("not a Jira API path".into());
     }
+    // Reading is fine; the only writes are moving an issue and logging time. Never PUT or DELETE.
+    let method = match method {
+        "GET" => reqwest::Method::GET,
+        "POST" if allowed_write(path.split('?').next().unwrap_or_default()) => reqwest::Method::POST,
+        _ => return Err("Tiny Kanban only moves issues and logs time in Jira".into()),
+    };
     let mut req = client()
-        .request(method, format!("https://{}{}", l.site, path))
+        .request(method, format!("{}{}", l.site, path))
         .header("Accept", "application/json");
     req = if l.email.is_empty() { req.bearer_auth(&l.token) } else { req.basic_auth(&l.email, Some(&l.token)) };
     if let Some(b) = body {
@@ -124,7 +173,7 @@ pub async fn jira_connect(app: AppHandle, site: String, email: String, token: St
     Ok(me["displayName"].as_str().unwrap_or(&l.site).to_owned())
 }
 
-/// [site, email] when connected (never the token).
+/// [base address, email] when connected (never the token).
 #[tauri::command]
 pub fn jira_account(app: AppHandle) -> Option<(String, String)> {
     read_login(&app).map(|l| (l.site, l.email))
@@ -144,4 +193,41 @@ pub fn jira_disconnect(app: AppHandle) -> Result<(), String> {
 pub async fn jira(app: AppHandle, method: String, path: String, body: Option<String>) -> Result<String, String> {
     let l = read_login(&app).ok_or("Not connected to Jira")?;
     request(&l, &method, &path, body).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sites() {
+        let ok = |a: &str, b: &str| assert_eq!(clean_site(a).as_deref(), Ok(b), "{a}");
+        ok("team.atlassian.net", "https://team.atlassian.net");
+        ok("https://team.atlassian.net/jira/software/projects/ABC/boards/7", "https://team.atlassian.net");
+        ok("https://team.atlassian.net/browse/ABC-1", "https://team.atlassian.net");
+        ok("jira.company.com", "https://jira.company.com");
+        ok("jira.company.com/secure/Dashboard.jspa", "https://jira.company.com");
+        ok("https://company.com/jira/secure/RapidBoard.jspa?rapidView=3", "https://company.com/jira");
+        ok("https://company.com/jira/browse/ABC-1", "https://company.com/jira");
+        ok("company.com/tools/jira", "https://company.com/tools/jira");
+        ok("https://company.com/jira", "https://company.com/jira");
+        ok("http://jira.intra:8080/", "http://jira.intra:8080");
+        ok("HTTPS://Jira.Company.com", "https://jira.company.com");
+        assert!(clean_site("ftp://x").is_err());
+        assert!(clean_site("").is_err());
+        assert!(clean_site("a b").is_err());
+        assert!(clean_site("x.com/a%2e%2e").is_err());
+    }
+
+    #[test]
+    fn writes() {
+        assert!(allowed_write("/rest/api/2/issue/ABC-1/transitions"));
+        assert!(allowed_write("/rest/api/2/issue/ABC-1/worklog"));
+        assert!(!allowed_write("/rest/api/2/issue/ABC-1"));
+        assert!(!allowed_write("/rest/api/2/issue/ABC-1/comment"));
+        assert!(!allowed_write("/rest/api/2/issue/ABC-1/worklog/10"));
+        assert!(!allowed_write("/rest/api/2/issue/ABC-1/transitions/x"));
+        assert!(!allowed_write("/rest/api/2/issue"));
+        assert!(!allowed_write("/rest/agile/1.0/sprint/1/issue"));
+    }
 }

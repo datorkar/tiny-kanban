@@ -223,14 +223,15 @@ body.dragging,body.dragging *{cursor:grabbing!important}
 <div class="os-only ji">
 <h3>Jira</h3>
 <div id="jiOff">
-<div class="cr"><input id="jiSite" placeholder="yourteam.atlassian.net" aria-label="Jira address" spellcheck="false" autocomplete="off"></div>
+<div class="cr"><input id="jiSite" placeholder="team.atlassian.net or jira.company.com" aria-label="Jira address" spellcheck="false" autocomplete="off"></div>
 <div class="cr"><input id="jiMail" placeholder="Email" aria-label="Jira email" spellcheck="false" autocomplete="off"></div>
 <div class="cr"><input id="jiTok" type="password" placeholder="API token" aria-label="Jira API token" autocomplete="off"></div>
 <button class="add-col" id="jiGo">Connect</button>
-<div class="note">Make a token at id.atlassian.com → Security → API tokens. Jira Server: leave the email empty and use a personal access token.</div>
+<div class="note">Jira Cloud: make a token at id.atlassian.com → Security → API tokens. Jira Server or Data Center: leave the email empty and use a personal access token (Profile → Personal Access Tokens), or your username and password if your company allows that.</div>
 </div>
 <div id="jiOn" hidden>
 <div class="cr bd"><select id="jiBd" aria-label="Jira board"></select><button id="jiNow" title="Sync now"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 0 1-8.9 3.1M3 8a5 5 0 0 1 8.9-3.1"/><path d="M12.2 2.2v2.9H9.3M3.8 13.8v-2.9h2.9"/></svg></button></div>
+<label class="chk"><input type="checkbox" id="jiMine"> Only my issues</label>
 <label class="chk"><input type="checkbox" id="jiLog"> Log tracked time to Jira</label>
 <div class="note" id="jiInfo"></div>
 <button class="add-col" id="jiOut">Disconnect</button>
@@ -1404,7 +1405,7 @@ var jcfg = null, jWhere = new Map(), jGen = 0, jAcct = null, jBoards = null, jCa
 var jStatus = new Map(), jTouched = new Map(), jPending = new Set(), jLogging = new Set(), jBusy = new Set();
 var jQuiet = false, jPulling = false, jBackoff = 0, jLogT = 0, jLastErr = '';
 const jiOff = document.getElementById('jiOff'), jiOn = document.getElementById('jiOn'), jiErr = document.getElementById('jiErr');
-const jiBd = document.getElementById('jiBd'), jiLog = document.getElementById('jiLog'), jiInfo = document.getElementById('jiInfo');
+const jiBd = document.getElementById('jiBd'), jiLog = document.getElementById('jiLog'), jiMine = document.getElementById('jiMine'), jiInfo = document.getElementById('jiInfo');
 const msgEl = document.getElementById('msg');
 let msgT = 0;
 function toast(text, ok) {
@@ -1425,7 +1426,7 @@ async function jiraSettle() {
   if (!jBusy.size) return;
   await Promise.race([Promise.allSettled([...jBusy]), new Promise(r => setTimeout(r, 4000))]);
 }
-function openIssue(key) { if (jAcct && key) openLink(`https://${jAcct[0]}/browse/${encodeURIComponent(key)}`) }
+function openIssue(key) { if (jAcct && key) openLink(`${jAcct[0]}/browse/${encodeURIComponent(key)}`) }
 const colName = col => col.querySelector('h2 span').textContent;
 const byKey = k => B.querySelector(`.card[data-k="${CSS.escape(k)}"]`);
 
@@ -1545,13 +1546,14 @@ async function jiraPull(byHand) {
     if (!jcols.length) throw 'the Jira board has no columns with statuses';
     if (!cfg.type) cfg.type = (await jget('GET', `/rest/agile/1.0/board/${id}`)).type || 'kanban';
     let issues = [], noSprint = false;
-    const fields = 'fields=summary,status';
+    const fields = 'fields=summary,status', mine = 'assignee = currentUser()';
     if (cfg.type === 'scrum') {
       const sprints = await jiraPages(`/rest/agile/1.0/board/${id}/sprint?state=active`, 'values');
       if (!sprints.length) noSprint = true;
-      for (const s of sprints) issues.push(...await jiraPages(`/rest/agile/1.0/sprint/${encodeURIComponent(s.id)}/issue?${fields}`, 'issues'));
+      const jql = cfg.mine ? '&jql=' + encodeURIComponent(mine) : '';
+      for (const s of sprints) issues.push(...await jiraPages(`/rest/agile/1.0/sprint/${encodeURIComponent(s.id)}/issue?${fields}${jql}`, 'issues'));
     } else {
-      const jql = encodeURIComponent('statusCategory != Done OR updated >= -14d ORDER BY Rank');
+      const jql = encodeURIComponent(`(statusCategory != Done OR updated >= -14d)${cfg.mine ? ' AND ' + mine : ''} ORDER BY Rank`);
       issues = await jiraPages(`/rest/agile/1.0/board/${id}/issue?${fields}&jql=${jql}`, 'issues');
     }
     const names = new Set(jcols.map(c => c.name)), isNew = !cfg.cols.length;
@@ -1581,7 +1583,7 @@ async function jiraPull(byHand) {
       cfg.cols = jcols;
       const colOf = new Map();
       for (const jc of jcols) for (const s of jc.st) if (!colOf.has(s)) colOf.set(s, jc.name);
-      const archivedKeys = new Set(archive.filter(o => o.k).map(o => o.k));
+      const archivedKeys = new Set(archive.filter(o => o.k && !o.gone).map(o => o.k));
       for (const is of issues) {
         const f = is.fields || {}, st = f.status ? String(f.status.id) : '', to = colOf.get(st), key = is.key;
         if (!key || !to) continue;
@@ -1591,13 +1593,20 @@ async function jiraPull(byHand) {
         if (archivedKeys.has(key)) continue;
         const summary = f.summary || key, list = ordered[jcols.findIndex(c => c.name === to)].querySelector('.list');
         let c = byKey(key);
-        if (!c) { list.append(card({ t: shortTitle(summary), k: key, js: summary })); continue }
+        if (!c) {
+          // Back on the board (reassigned to you, back in the sprint): with its tracked time.
+          const gi = archive.findIndex(o => o.k === key && o.gone);
+          const o = gi >= 0 ? archive.splice(gi, 1)[0] : { k: key };
+          delete o.gone; delete o.col; delete o.at;
+          list.append(card({ ...o, t: o.js === summary && o.t ? o.t : shortTitle(summary), js: summary }));
+          continue;
+        }
         if (c.dataset.js !== summary) { c.firstChild.textContent = shortTitle(summary); linkify(c.firstChild); c.dataset.js = summary }
         if (c.parentNode !== list) list.append(c);
       }
       // Issues that left the board (or the sprint) go to the archive, with their time.
       if (!noSprint) for (const c of [...B.querySelectorAll('.list > .card[data-k]')]) {
-        if (!seen.has(c.dataset.k) && !jPending.has(c.dataset.k)) { if (c === sel) select(null); archived(c) }
+        if (!seen.has(c.dataset.k) && !jPending.has(c.dataset.k)) { if (c === sel) select(null); archived(c); archive[0].gone = 1 }
       }
       sync();
     } finally { jQuiet = false; restoring = false }
@@ -1635,8 +1644,9 @@ async function renderJira() {
   };
   opts(jBoards || []);
   jiLog.checked = !!(jcfg && jcfg.log); jiLog.disabled = !jcfg;
+  jiMine.checked = !!(jcfg && jcfg.mine); jiMine.disabled = !jcfg;
   document.getElementById('jiNow').disabled = !jcfg;
-  jiInfo.textContent = `Connected${jAcct[1] ? ' as ' + jAcct[1] : ''} to ${jAcct[0]}` +
+  jiInfo.textContent = `Connected${jAcct[1] ? ' as ' + jAcct[1] : ''} to ${jAcct[0].replace(/^https:\/\//, '')}` +
     (jcfg && jcfg.synced ? ` · synced ${hm(new Date(jcfg.synced))}` : '') +
     (jcfg ? '' : '. Linking gives this board the Jira board’s columns; best on a new, empty board.');
   if (!jBoards) try { opts(await jiraBoards()) } catch (e) { jiErr.textContent = `Couldn't list Jira boards: ${e}`; jiErr.hidden = false }
@@ -1658,6 +1668,7 @@ document.getElementById('jiOut').onclick = async () => {
   jAcct = null; jBoards = null; jiErr.hidden = true; renderJira();
 };
 document.getElementById('jiNow').onclick = () => jiraPull(true);
+jiMine.onchange = () => { if (jcfg) { jcfg.mine = jiMine.checked; sync(); jiraPull(true) } };
 jiLog.onchange = () => { if (jcfg) { jcfg.log = jiLog.checked; jBackoff = 0; sync() } };
 jiBd.onchange = () => {
   jiErr.hidden = true;
