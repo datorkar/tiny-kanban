@@ -55,6 +55,24 @@ body{color:var(--fg);font:12.5px/1.35 var(--sys);overflow:hidden;display:flex;fl
 #st .bd .arm,#st .bd .arm:hover{color:#fff;background:#e5484d}
 #st select,#bdIn{width:100%;box-sizing:border-box;font:inherit;color:inherit;background:var(--bg);border:1px solid #8884;border-radius:4px;padding:3px 4px;outline:none}
 #st select:focus,#bdIn:focus{border-color:var(--acc)}
+/* Dropdowns and checkboxes are drawn by the page: the system's own popups can
+   open behind an always-on-top window or in unreadable colours. The <select>
+   stays (hidden) and holds the options and value. */
+#st select.drawn{display:none}
+#st .bd .pk,#st .pk{flex:1;min-width:0;width:auto;height:25px;display:flex;align-items:center;gap:4px;padding:0 6px;text-align:left;color:var(--fg);background:var(--bg);border:1px solid #8884;border-radius:4px}
+#st .pk span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#st .pk svg{flex:none;width:10px;height:10px;margin:0;color:var(--mute)}
+#st .pk:hover:not(:disabled){background:var(--bg);border-color:#8888}
+#st .pk.open,#st .pk:focus-visible{border-color:var(--acc);outline:none}
+#st .pm{position:absolute;z-index:3;max-height:220px;overflow-y:auto;padding:3px;background:var(--card);border:1px solid #8885;border-radius:6px;box-shadow:0 6px 20px #0005;box-sizing:border-box}
+#st .pm button{display:block;width:100%;height:auto;min-height:24px;padding:3px 7px;text-align:left;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#st .pm button.on{color:var(--acc);font-weight:600}
+#st .pm button.hi{background:#8883}
+#st .chk input{appearance:none;-webkit-appearance:none;flex:none;width:14px;height:14px;margin:0;border:1.5px solid #8889;border-radius:3px;background:var(--bg) center/10px no-repeat;cursor:pointer}
+#st .chk input:checked{background-color:var(--acc);border-color:var(--acc);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2l2 2L8 3' fill='none' stroke='%23fff' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+#st .chk input:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+#st .chk input:disabled,#st .chk input:disabled+*{opacity:.4;cursor:default}
+#st .chk[hidden]{display:none}
 #bdIn{margin-top:4px;padding:3px 6px}
 #st button{border:0;background:none;color:var(--mute);font:inherit;border-radius:4px;cursor:pointer;height:24px}
 #st button:hover:not(:disabled){background:#8883;color:var(--fg)}
@@ -231,8 +249,8 @@ body.dragging,body.dragging *{cursor:grabbing!important}
 </div>
 <div id="jiOn" hidden>
 <div class="cr bd"><select id="jiBd" aria-label="Jira board"></select><button id="jiNow" title="Sync now"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 0 1-8.9 3.1M3 8a5 5 0 0 1 8.9-3.1"/><path d="M12.2 2.2v2.9H9.3M3.8 13.8v-2.9h2.9"/></svg></button></div>
-<label class="chk"><input type="checkbox" id="jiMine"> Only my issues</label>
-<label class="chk"><input type="checkbox" id="jiLog"> Log tracked time to Jira</label>
+<label class="chk" id="jiMineL" hidden><input type="checkbox" id="jiMine"> Only my issues</label>
+<label class="chk" id="jiLogL" hidden><input type="checkbox" id="jiLog"> Log tracked time to Jira</label>
 <div class="note" id="jiInfo"></div>
 <button class="add-col" id="jiOut">Disconnect</button>
 </div>
@@ -793,6 +811,7 @@ function setOpacity(v) {
 }
 opIn.oninput = () => { setOpacity(+opIn.value); sync(); };
 function hideSettings() {
+  pickClose();
   st.hidden = true; document.body.classList.remove('st');
   if (recording) { recording = null; paintKeys(); applyKeys(); } // don't leave shortcuts switched off
 }
@@ -829,6 +848,70 @@ function renderSettings() {
   if (invoke) invoke('autostart', {}).then(v => { auto.checked = v }, () => { auto.disabled = true });
 }
 
+// Drawn dropdowns: a button showing the chosen option and a menu of the
+// options in the page. Choosing sets the hidden <select> and fires its change.
+const CHEV = '<svg viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+let pmOpen = null;
+function pickLabel(sel) {
+  const b = sel.nextElementSibling, o = sel.options[sel.selectedIndex];
+  if (b && b.classList.contains('pk')) { b.firstChild.textContent = o ? o.text : ''; b.disabled = sel.disabled }
+}
+function pickClose(focus) {
+  if (!pmOpen) return;
+  const { menu, btn } = pmOpen;
+  menu.remove(); btn.classList.remove('open'); btn.setAttribute('aria-expanded', 'false');
+  pmOpen = null;
+  if (focus) btn.focus();
+}
+function pickOpen(sel, btn) {
+  pickClose();
+  const menu = document.createElement('div');
+  menu.className = 'pm'; menu.setAttribute('role', 'listbox');
+  const items = [...sel.options].map((o, i) => {
+    const it = document.createElement('button');
+    it.type = 'button'; it.textContent = o.text; it.title = o.text; it.setAttribute('role', 'option');
+    it.classList.toggle('on', i === sel.selectedIndex);
+    it.onclick = () => {
+      pickClose(true);
+      if (sel.value !== o.value) { sel.value = o.value; pickLabel(sel); sel.dispatchEvent(new Event('change')) }
+    };
+    return it;
+  });
+  menu.append(...items);
+  // Inside the panel, so it scrolls with it and clicks in it don't close settings.
+  menu.style.left = btn.offsetLeft + 'px'; menu.style.top = btn.offsetTop + btn.offsetHeight + 2 + 'px';
+  menu.style.minWidth = btn.offsetWidth + 'px'; menu.style.maxWidth = st.clientWidth - btn.offsetLeft - 6 + 'px';
+  st.append(menu);
+  btn.classList.add('open'); btn.setAttribute('aria-expanded', 'true');
+  pmOpen = { menu, btn, items, hi: Math.max(0, sel.selectedIndex) };
+  const hl = i => { pmOpen.hi = i; items.forEach((it, j) => it.classList.toggle('hi', j === i)); items[i] && items[i].scrollIntoView({ block: 'nearest' }) };
+  pmOpen.hl = hl; hl(pmOpen.hi);
+  menu.addEventListener('pointermove', e => { const i = items.indexOf(e.target.closest('button')); if (i >= 0 && i !== pmOpen.hi) hl(i) });
+}
+function drawSelect(sel) {
+  sel.classList.add('drawn');
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'pk'; b.setAttribute('aria-haspopup', 'listbox'); b.setAttribute('aria-label', sel.getAttribute('aria-label') || '');
+  b.innerHTML = '<span></span>' + CHEV;
+  sel.after(b);
+  b.onclick = () => pmOpen && pmOpen.btn === b ? pickClose() : pickOpen(sel, b);
+  b.addEventListener('keydown', e => {
+    if (!pmOpen || pmOpen.btn !== b) {
+      if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) { e.preventDefault(); pickOpen(sel, b) }
+      return;
+    }
+    const n = pmOpen.items.length;
+    if (e.key === 'ArrowDown') { e.preventDefault(); pmOpen.hl((pmOpen.hi + 1) % n) }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); pmOpen.hl((pmOpen.hi - 1 + n) % n) }
+    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pmOpen.items[pmOpen.hi].click() }
+    else if (e.key === 'Escape' || e.key === 'Tab') { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation() } pickClose(e.key === 'Escape') }
+  });
+  new MutationObserver(() => pickLabel(sel)).observe(sel, { childList: true, subtree: true, attributes: true });
+  pickLabel(sel);
+}
+addEventListener('pointerdown', e => { if (pmOpen && !pmOpen.menu.contains(e.target) && !pmOpen.btn.contains(e.target)) pickClose() }, true);
+st.addEventListener('scroll', () => { if (pmOpen && !pmOpen.menu.matches(':hover')) pickClose() });
+
 // Board picker: the main board, the named ones, and "New board…". The pencil
 // renames the open board and × deletes it (click twice); the main board can't
 // be renamed or deleted.
@@ -839,7 +922,7 @@ async function renderBoards() {
   const names = await listBoards();
   if (board && !names.includes(board)) names.push(board); // new and not saved yet
   bdSel.replaceChildren(...['', ...names].map(n => new Option(n || 'Main', n)), new Option('New board…', '\n'));
-  bdSel.value = board;
+  bdSel.value = board; pickLabel(bdSel);
   bdRn.disabled = bdX.disabled = !board;
   disarm();
 }
@@ -872,7 +955,7 @@ bdIn.onkeydown = async e => {
   try { await renameBoard(board, name) } catch (e) { bdErr.textContent = String(e); bdErr.hidden = false; return }
   board = name; bdIn.hidden = true; renderBoards();
 };
-bdIn.onblur = () => { if (!bdIn.hidden) { bdIn.hidden = true; bdErr.hidden = true; bdSel.value = board } };
+bdIn.onblur = () => { if (!bdIn.hidden) { bdIn.hidden = true; bdErr.hidden = true; bdSel.value = board; pickLabel(bdSel) } };
 async function openBoard(name, deleted) {
   await jiraSettle();
   if (timer && !deleted) { clearTimeout(timer); await save(); }
@@ -1615,7 +1698,7 @@ async function jiraPull(byHand) {
     jiErr.hidden = true; jLastErr = '';
     if (noSprint && (byHand || isNew)) toast('No active sprint on this Jira board');
     else if (byHand) toast(`Synced ${seen.size} issue${seen.size === 1 ? '' : 's'}`, true);
-    if (!st.hidden) { if (colsChanged || isNew) renderSettings(); else { renderArchive(); renderJira() } }
+    if (!st.hidden && !pmOpen) { if (colsChanged || isNew) renderSettings(); else { renderArchive(); renderJira() } }
   } catch (e) {
     const m = `Jira sync: ${e}`;
     jiErr.textContent = m; jiErr.hidden = false;
@@ -1640,11 +1723,11 @@ async function renderJira() {
     const all = [...list];
     if (jcfg && !all.some(b => b.id === cur)) all.unshift({ id: cur, name: jcfg.name || `Board ${cur}` });
     jiBd.replaceChildren(new Option('Not linked to Jira', ''), ...all.map(b => new Option(b.name, b.id)));
-    jiBd.value = cur;
+    jiBd.value = cur; pickLabel(jiBd);
   };
   opts(jBoards || []);
-  jiLog.checked = !!(jcfg && jcfg.log); jiLog.disabled = !jcfg;
-  jiMine.checked = !!(jcfg && jcfg.mine); jiMine.disabled = !jcfg;
+  jiLog.checked = !!(jcfg && jcfg.log); jiMine.checked = !!(jcfg && jcfg.mine);
+  document.getElementById('jiLogL').hidden = document.getElementById('jiMineL').hidden = !jcfg;
   document.getElementById('jiNow').disabled = !jcfg;
   jiInfo.textContent = `Connected${jAcct[1] ? ' as ' + jAcct[1] : ''} to ${jAcct[0].replace(/^https:\/\//, '')}` +
     (jcfg && jcfg.synced ? ` · synced ${hm(new Date(jcfg.synced))}` : '') +
@@ -1681,6 +1764,7 @@ jiBd.onchange = () => {
   sync(); renderSettings();
   if (jcfg) jiraPull(true);
 };
+drawSelect(bdSel); drawSelect(jiBd);
 if (invoke) invoke('jira_account').then(a => { jAcct = a || null; if (jcfg) jiraPull() }, () => {});
 
 // Load
