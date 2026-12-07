@@ -7,8 +7,10 @@
 //! personal access token for Jira Server / Data Center (bearer auth).
 //!
 //! The page can read anything, but it can only change two things: move an
-//! issue (a transition) and log time on it (a worklog). Every other change,
-//! deleting included, is refused here, whatever the page asks for.
+//! issue (a transition) and log time on it (a worklog), and only on issues
+//! assigned to you: before each change this side asks Jira who the issue is
+//! assigned to. Every other change, deleting included, and any change to
+//! someone else's issue is refused here, whatever the page asks for.
 
 use std::{fs, sync::OnceLock, time::Duration};
 use serde_json::{json, Value};
@@ -87,12 +89,35 @@ fn clean_site(site: &str) -> Result<String, String> {
 }
 
 /// The only changes allowed: POST /rest/api/2/issue/{KEY}/transitions (move it)
-/// and POST /rest/api/2/issue/{KEY}/worklog (log time).
-fn allowed_write(path: &str) -> bool {
-    let Some(rest) = path.strip_prefix("/rest/api/2/issue/") else { return false };
-    let Some((key, what)) = rest.split_once('/') else { return false };
+/// and POST /rest/api/2/issue/{KEY}/worklog (log time). Returns the issue key.
+fn allowed_write(path: &str) -> Option<&str> {
+    let rest = path.strip_prefix("/rest/api/2/issue/")?;
+    let (key, what) = rest.split_once('/')?;
     let key_ok = !key.is_empty() && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-    key_ok && (what == "transitions" || what == "worklog")
+    (key_ok && (what == "transitions" || what == "worklog")).then_some(key)
+}
+
+/// Same person? Cloud identifies people by accountId; Server by key and name.
+fn same_user(me: &Value, other: &Value) -> bool {
+    if let (Some(a), Some(b)) = (me["accountId"].as_str(), other["accountId"].as_str()) {
+        return !a.is_empty() && a == b;
+    }
+    ["key", "name"].iter().any(|k| matches!((me[k].as_str(), other[k].as_str()), (Some(a), Some(b)) if !a.is_empty() && a == b))
+}
+
+/// Refuses unless the issue is assigned to the logged-in user, asking Jira now.
+async fn assigned_to_me(l: &Login, key: &str) -> Result<(), String> {
+    let me: Value = serde_json::from_str(&send(l, reqwest::Method::GET, "/rest/api/2/myself", None).await?).unwrap_or_default();
+    let issue: Value = serde_json::from_str(&send(l, reqwest::Method::GET, &format!("/rest/api/2/issue/{key}?fields=assignee"), None).await?).unwrap_or_default();
+    let who = &issue["fields"]["assignee"];
+    if who.is_null() {
+        return Err(format!("{key} isn't assigned to anyone; Tiny Kanban only changes issues assigned to you"));
+    }
+    if !same_user(&me, who) {
+        let name = who["displayName"].as_str().unwrap_or("someone else");
+        return Err(format!("{key} is assigned to {name}; Tiny Kanban only changes issues assigned to you"));
+    }
+    Ok(())
 }
 
 fn client() -> &'static reqwest::Client {
@@ -114,12 +139,22 @@ async fn request(l: &Login, method: &str, path: &str, body: Option<String>) -> R
     if !path.starts_with("/rest/") || path.contains("..") || path.chars().any(|c| c.is_whitespace() || c == '#' || c == '\\') {
         return Err("not a Jira API path".into());
     }
-    // Reading is fine; the only writes are moving an issue and logging time. Never PUT or DELETE.
-    let method = match method {
-        "GET" => reqwest::Method::GET,
-        "POST" if allowed_write(path.split('?').next().unwrap_or_default()) => reqwest::Method::POST,
-        _ => return Err("Tiny Kanban only moves issues and logs time in Jira".into()),
-    };
+    // Reading is fine; the only writes are moving an issue and logging time,
+    // on issues assigned to you. Never PUT or DELETE.
+    match method {
+        "GET" => send(l, reqwest::Method::GET, path, body).await,
+        "POST" => {
+            let Some(key) = allowed_write(path.split('?').next().unwrap_or_default()) else {
+                return Err("Tiny Kanban only moves issues and logs time in Jira".into());
+            };
+            assigned_to_me(l, key).await?;
+            send(l, reqwest::Method::POST, path, body).await
+        }
+        _ => Err("Tiny Kanban only moves issues and logs time in Jira".into()),
+    }
+}
+
+async fn send(l: &Login, method: reqwest::Method, path: &str, body: Option<String>) -> Result<String, String> {
     let mut req = client()
         .request(method, format!("{}{}", l.site, path))
         .header("Accept", "application/json");
@@ -221,13 +256,27 @@ mod tests {
 
     #[test]
     fn writes() {
-        assert!(allowed_write("/rest/api/2/issue/ABC-1/transitions"));
-        assert!(allowed_write("/rest/api/2/issue/ABC-1/worklog"));
-        assert!(!allowed_write("/rest/api/2/issue/ABC-1"));
-        assert!(!allowed_write("/rest/api/2/issue/ABC-1/comment"));
-        assert!(!allowed_write("/rest/api/2/issue/ABC-1/worklog/10"));
-        assert!(!allowed_write("/rest/api/2/issue/ABC-1/transitions/x"));
-        assert!(!allowed_write("/rest/api/2/issue"));
-        assert!(!allowed_write("/rest/agile/1.0/sprint/1/issue"));
+        assert_eq!(allowed_write("/rest/api/2/issue/ABC-1/transitions"), Some("ABC-1"));
+        assert_eq!(allowed_write("/rest/api/2/issue/ABC-1/worklog"), Some("ABC-1"));
+        assert!(allowed_write("/rest/api/2/issue/ABC-1").is_none());
+        assert!(allowed_write("/rest/api/2/issue/ABC-1/comment").is_none());
+        assert!(allowed_write("/rest/api/2/issue/ABC-1/worklog/10").is_none());
+        assert!(allowed_write("/rest/api/2/issue/ABC-1/transitions/x").is_none());
+        assert!(allowed_write("/rest/api/2/issue").is_none());
+        assert!(allowed_write("/rest/agile/1.0/sprint/1/issue").is_none());
+    }
+
+    #[test]
+    fn users() {
+        let cloud_me = json!({"accountId": "557058:abc", "displayName": "Me"});
+        assert!(same_user(&cloud_me, &json!({"accountId": "557058:abc"})));
+        assert!(!same_user(&cloud_me, &json!({"accountId": "557058:xyz"})));
+        assert!(!same_user(&cloud_me, &json!({"accountId": ""})));
+        let server_me = json!({"key": "JIRAUSER10100", "name": "anna"});
+        assert!(same_user(&server_me, &json!({"key": "JIRAUSER10100", "name": "anna"})));
+        assert!(same_user(&server_me, &json!({"name": "anna"})));
+        assert!(!same_user(&server_me, &json!({"key": "JIRAUSER10200", "name": "bob"})));
+        assert!(!same_user(&server_me, &json!({})));
+        assert!(!same_user(&json!({}), &json!({})));
     }
 }

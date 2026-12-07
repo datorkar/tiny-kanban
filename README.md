@@ -49,11 +49,12 @@ browser.
 - **Jira (test):** connect in settings to Jira Cloud (site, email and API token) or a self-hosted Jira Server / Data
   Center (its address, e.g. `jira.company.com` or `company.com/jira`, and a personal access token), then link a board
   to a Jira board. The board takes the Jira board's columns and its issues (the active sprint, or for kanban what
-  isn't done or changed in the last two weeks), optionally only the ones assigned to you, each as its key and a few
-  words of the summary. Moving a card moves the issue; if Jira doesn't allow the move, the card goes back and says
-  why. Optionally, tracked time is logged on the issue when the card stops. It syncs every two minutes and on ↻.
-  Tiny Kanban only ever moves issues and logs time: it can't create, edit or delete anything in Jira, and archiving
-  or deleting a card never touches the issue. The token is kept in `jira.json` in the app's data folder, readable
+  isn't done or changed in the last two weeks), by default only the ones assigned to you, each as its key and a few
+  words of the summary. Columns you don't need can be hidden (the eye in settings). Moving a card moves the issue;
+  if Jira doesn't allow the move, the card goes back and says why. Optionally, tracked time is logged on the issue
+  when the card stops. It syncs every two minutes and on ↻. Tiny Kanban only ever moves issues and logs time, and
+  only on issues assigned to you (it checks with Jira first; others' cards are dimmed and stay put): it can't
+  create, edit or delete anything in Jira, and archiving or deleting a card never touches the issue. The token is kept in `jira.json` in the app's data folder, readable
   only by your user account.
 - **Remembers everything:** board, settings, and window position and size. It can launch at login.
 - **Updates itself** from GitHub Releases (signed); an **Update** button appears when there's a new version.

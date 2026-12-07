@@ -146,6 +146,13 @@ body:not(.dragging) .card:hover .ck{display:block}
 .jk{order:-1;flex:none;margin-right:.45em;font-size:.78em;font-weight:600;color:var(--mute);white-space:nowrap;cursor:pointer}
 .jk:hover{color:var(--acc);text-decoration:underline}
 .jk:empty{display:none}
+/* Someone else's issue: shown, but Tiny Kanban won't move it or log time on it */
+.card[data-other]{opacity:.55;cursor:default}
+/* Hidden columns (linked boards): still synced, just not shown */
+.col[data-hide]{display:none}
+#st .vis{width:24px;padding:0;flex:none}
+#st .vis svg{width:14px;height:14px;display:block;margin:auto}
+#st .cr.off input{opacity:.5}
 #msg{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:12;width:max-content;max-width:calc(100% - 20px);padding:6px 10px;background:var(--card);color:var(--red);border-radius:7px;box-shadow:0 6px 20px #0005;font:12px/1.35 var(--sys);cursor:default}
 #msg.ok{color:var(--fg)}
 #msg[hidden]{display:none}
@@ -261,7 +268,7 @@ body.dragging,body.dragging *{cursor:grabbing!important}
 <h3>Columns</h3>
 <div id="stc"></div>
 <button class="add-col" id="stAdd">+ Add column</button>
-<div class="note">Drag ⠿ to reorder. The clock marks columns that track time on their cards.</div>
+<div class="note" id="stcNote">Drag ⠿ to reorder. The clock marks columns that track time on their cards.</div>
 <h3>Accent colour</h3>
 <div class="acc" id="acc"></div>
 <h3>Theme</h3>
@@ -348,9 +355,10 @@ function colsData() {
   return [...B.children].map(col => ({
     name: col.querySelector('h2 span').textContent,
     track: col.dataset.track === '1',
+    ...(col.dataset.hide ? { hide: true } : {}),
     cards: [...col.querySelectorAll('.list > .card')].map(c => {
       const o = { t: c.firstChild.textContent };
-      if (c.dataset.k) { o.k = c.dataset.k; o.js = c.dataset.js || '' }
+      if (c.dataset.k) { o.k = c.dataset.k; o.js = c.dataset.js || ''; if (c.dataset.other) o.other = c.dataset.other }
       if (+c.dataset.ms) o.ms = +c.dataset.ms;
       if (+c.dataset.since) o.since = +c.dataset.since;
       if (+c.dataset.due) {
@@ -398,7 +406,7 @@ function card(v) {
   c.innerHTML = '<span class="t"></span><span class="jk" title="Open in Jira"></span><span class="due"></span><button class="x" title="Archive">×</button><span class="ck"><svg viewBox="0 0 16 16"><circle class="face" cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path class="hd" d="M8 8V3.9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="8" r="1.1" fill="currentColor"/></svg></span>';
   c.firstChild.textContent = o.t;
   linkify(c.firstChild);
-  if (o.k) { c.dataset.k = c.children[1].textContent = o.k; c.dataset.js = o.js || '' }
+  if (o.k) { c.dataset.k = c.children[1].textContent = o.k; c.dataset.js = o.js || ''; markOther(c, o.other) }
   if (o.ms) c.dataset.ms = o.ms;
   if (o.since) c.dataset.since = o.since;
   if (o.due && o.id) {
@@ -478,6 +486,7 @@ function addColumn(o, before = null) {
   const col = document.createElement('section');
   col.className = 'col';
   col.dataset.track = o.track ? '1' : '';
+  if (o.hide) col.dataset.hide = '1';
   col.innerHTML = '<h2><span></span><span></span></h2><div class="list"></div><div class="sb" hidden></div><input class="add" placeholder="+" title="Add a card" aria-label="Add a card" spellcheck="true" autocomplete="off"><button class="clr" title="Archive all cards in this column" aria-label="Archive all cards in this column">' + TRASH + '</button>';
   col.querySelector('span').textContent = o.name;
   const list = col.querySelector('.list');
@@ -573,7 +582,7 @@ function edit(t) {
 let d = null;
 B.addEventListener('pointerdown', e => {
   const c = e.target.closest('.card');
-  if (!c || e.button !== 0 || e.target.closest('.x,.ck') || c.querySelector('[contenteditable=true],[contenteditable=plaintext-only]')) return;
+  if (!c || c.dataset.other || e.button !== 0 || e.target.closest('.x,.ck') || c.querySelector('[contenteditable=true],[contenteditable=plaintext-only]')) return;
   d = { c, sx: e.clientX, sy: e.clientY, on: false };
 });
 
@@ -835,7 +844,23 @@ function renderSettings() {
     paint();
     tr.onclick = () => { col.dataset.track = col.dataset.track === '1' ? '' : '1'; paint(); sync(); };
     rm.disabled = cols.length < 2;
-    if (jcfg) { name.readOnly = true; name.title = 'Named after the Jira board'; rm.hidden = true; r.children[0].style.visibility = 'hidden' }
+    if (jcfg) {
+      name.readOnly = true; name.title = 'Named after the Jira board'; rm.hidden = true; r.children[0].style.visibility = 'hidden';
+      const vis = document.createElement('button');
+      vis.className = 'vis';
+      const paintVis = () => {
+        const off = !!col.dataset.hide;
+        vis.innerHTML = off ? EYE_OFF : EYE; vis.title = off ? 'Hidden (click to show)' : 'Hide this column';
+        vis.classList.toggle('on', !off); r.classList.toggle('off', off);
+      };
+      vis.onclick = () => {
+        if (!col.dataset.hide && [...B.children].filter(c => !c.dataset.hide).length < 2) return; // keep one showing
+        if (col.dataset.hide) delete col.dataset.hide; else { col.dataset.hide = '1'; if (sel && col.contains(sel)) select(null) }
+        paintVis(); sync();
+      };
+      paintVis();
+      r.append(vis);
+    }
     rm.onclick = () => {
       const to = (col.previousElementSibling || col.nextElementSibling).querySelector('.list');
       to.append(...col.querySelectorAll('.list > .card'));
@@ -844,6 +869,7 @@ function renderSettings() {
     stc.append(r);
   });
   document.getElementById('stAdd').hidden = !!jcfg;
+  document.getElementById('stcNote').textContent = jcfg ? 'Columns follow the Jira board. The clock marks columns that track time on their cards; the eye hides a column (its issues still sync).' : 'Drag ⠿ to reorder. The clock marks columns that track time on their cards.';
   paintTheme(); paintAccent(); paintKeys(); renderArchive(); renderBoards(); renderJira();
   if (invoke) invoke('autostart', {}).then(v => { auto.checked = v }, () => { auto.disabled = true });
 }
@@ -1117,7 +1143,7 @@ function select(c) {
 }
 function colCards(col) { return [...col.querySelectorAll('.list > .card')] }
 function keyNav(e) {
-  const cols = [...B.children], col = sel && sel.closest('.col'), ci = cols.indexOf(col);
+  const cols = [...B.children].filter(c => !c.dataset.hide), col = sel && sel.closest('.col'), ci = cols.indexOf(col);
   const cards = col ? colCards(col) : [], i = cards.indexOf(sel);
   const k = e.key;
   if (k === 'ArrowUp' || k === 'ArrowDown') {
@@ -1145,7 +1171,7 @@ function keyNav(e) {
   else if ((k === 'Delete' || k === 'Backspace') && sel) {
     const next = cards[i + 1] || cards[i - 1];
     archiveCard(sel); select(next);
-  } else if (k === 'n' || k === 'N') B.querySelector('.add').focus();
+  } else if (k === 'n' || k === 'N') B.querySelector('.col:not([data-hide]) .add').focus();
   else if ((k === 't' || k === 'T') && sel) openTimer(sel, sel);
   else if (k === 'Escape') select(null);
   else return false;
@@ -1416,7 +1442,7 @@ function archived(c) {
   const since = +c.dataset.since || 0, ms = (+c.dataset.ms || 0) + (since ? Date.now() - since : 0);
   const o = { t: c.firstChild.textContent, col: c.closest('.col') ? c.closest('.col').querySelector('h2 span').textContent : '', at: Date.now() };
   if (ms) o.ms = ms;
-  if (c.dataset.k) { o.k = c.dataset.k; o.js = c.dataset.js || '' }
+  if (c.dataset.k) { o.k = c.dataset.k; o.js = c.dataset.js || ''; if (c.dataset.other) o.other = c.dataset.other }
   archive.unshift(o);
   c.remove();
 }
@@ -1449,6 +1475,8 @@ arAll.onclick = () => {
   if (!arAll.dataset.sure) { arAll.dataset.sure = '1'; arAll.textContent = `Click again to delete ${archive.length} card${archive.length > 1 ? 's' : ''}`; return; }
   archive = []; sync(); renderArchive();
 };
+const EYE = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>';
+const EYE_OFF = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6.2 3.8A6.6 6.6 0 0 1 8 3.5c4 0 6.5 4.5 6.5 4.5a12 12 0 0 1-1.9 2.4M9.8 12.2a6.6 6.6 0 0 1-1.8.3C4 12.5 1.5 8 1.5 8a12 12 0 0 1 2-2.5M2.5 2.5l11 11"/></svg>';
 const TRASH = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.5h11M6.5 4.5V3h3v1.5M4 4.5l.7 8.5h6.6l.7-8.5M6.7 7v3.7M9.3 7v3.7"/></svg>';
 const CLOCK = '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 4v4l2.6 1.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
 document.getElementById('stAdd').onclick = () => {
@@ -1511,6 +1539,18 @@ async function jiraSettle() {
 }
 function openIssue(key) { if (jAcct && key) openLink(`${jAcct[0]}/browse/${encodeURIComponent(key)}`) }
 const colName = col => col.querySelector('h2 span').textContent;
+// Only issues assigned to you are ever changed (the Rust side checks with Jira
+// too). Others' cards are dimmed and can't be dragged; other = their name.
+function markOther(c, who) {
+  if (who) c.dataset.other = who; else delete c.dataset.other;
+  const jk = c.querySelector('.jk');
+  if (jk) jk.title = who ? `Open in Jira · assigned to ${who === '-' ? 'nobody' : who}, so it can't be moved from here` : 'Open in Jira';
+}
+function sameUser(me, u) {
+  if (!me || !u) return false;
+  if (me.accountId && u.accountId) return me.accountId === u.accountId;
+  return ['key', 'name'].some(k => me[k] && me[k] === u[k]);
+}
 const byKey = k => B.querySelector(`.card[data-k="${CSS.escape(k)}"]`);
 
 // "[Web] Fix the login button not working on Safari" -> "Fix login button working"
@@ -1528,11 +1568,10 @@ function jiraAfterSync() {
   if (!jcfg) return;
   const now = new Map();
   for (const c of B.querySelectorAll('.list > .card[data-k]')) now.set(c.dataset.k, colName(c.closest('.col')));
-  if (!jQuiet) for (const [k, to] of now) {
-    const from = jWhere.get(k);
-    if (from !== undefined && from !== to) jiraMove(k, from, to);
-  }
+  const moved = jQuiet ? [] : [...now].filter(([k, to]) => jWhere.has(k) && jWhere.get(k) !== to).map(([k, to]) => [k, jWhere.get(k), to]);
   jWhere = now;
+  // After this sync has finished: a refused move puts the card back with a sync of its own.
+  for (const [k, from, to] of moved) queueMicrotask(() => jiraMove(k, from, to));
   if (jcfg.log) { clearTimeout(jLogT); jLogT = setTimeout(jiraLog, 1500) }
 }
 
@@ -1543,7 +1582,8 @@ async function jiraMove(key, from, to) {
   jPending.add(key); jTouched.set(key, Date.now());
   let err = '';
   try {
-    if (!target || !target.st.length) err = `“${to}” isn't a column on the Jira board`;
+    if (c0 && c0.dataset.other) err = `${key} isn't assigned to you, so it can't be moved from here`;
+    else if (!target || !target.st.length) err = `“${to}” isn't a column on the Jira board`;
     else if (!target.st.includes(jStatus.get(key))) {
       const r = await jget('GET', `/rest/api/2/issue/${encodeURIComponent(key)}/transitions`);
       const t = (r.transitions || []).find(t => t.to && target.st.includes(String(t.to.id)));
@@ -1579,8 +1619,8 @@ async function jiraMove(key, from, to) {
 async function jiraLog() {
   if (!jcfg || !jcfg.log || !invoke || Date.now() < jBackoff) return;
   const cfg = jcfg, gen = jGen, have = new Map();
-  for (const o of archive) if (o.k && o.ms) have.set(o.k, o.ms);
-  for (const c of B.querySelectorAll('.list > .card[data-k]')) if (!+c.dataset.since) have.set(c.dataset.k, +c.dataset.ms || 0);
+  for (const o of archive) if (o.k && o.ms && !o.other) have.set(o.k, o.ms);
+  for (const c of B.querySelectorAll('.list > .card[data-k]:not([data-other])')) if (!+c.dataset.since) have.set(c.dataset.k, +c.dataset.ms || 0);
   for (const [k, ms] of have) {
     const un = ms - (cfg.logged[k] || 0);
     if (un < 60e3 || jLogging.has(k)) continue;
@@ -1629,14 +1669,15 @@ async function jiraPull(byHand) {
     if (!jcols.length) throw 'the Jira board has no columns with statuses';
     if (!cfg.type) cfg.type = (await jget('GET', `/rest/agile/1.0/board/${id}`)).type || 'kanban';
     let issues = [], noSprint = false;
-    const fields = 'fields=summary,status', mine = 'assignee = currentUser()';
+    const me = await jget('GET', '/rest/api/2/myself');
+    const fields = 'fields=summary,status,assignee', mine = 'assignee = currentUser()';
     if (cfg.type === 'scrum') {
       const sprints = await jiraPages(`/rest/agile/1.0/board/${id}/sprint?state=active`, 'values');
       if (!sprints.length) noSprint = true;
-      const jql = cfg.mine ? '&jql=' + encodeURIComponent(mine) : '';
+      const jql = cfg.mine !== false ? '&jql=' + encodeURIComponent(mine) : '';
       for (const s of sprints) issues.push(...await jiraPages(`/rest/agile/1.0/sprint/${encodeURIComponent(s.id)}/issue?${fields}${jql}`, 'issues'));
     } else {
-      const jql = encodeURIComponent(`(statusCategory != Done OR updated >= -14d)${cfg.mine ? ' AND ' + mine : ''} ORDER BY Rank`);
+      const jql = encodeURIComponent(`(statusCategory != Done OR updated >= -14d)${cfg.mine !== false ? ' AND ' + mine : ''} ORDER BY Rank`);
       issues = await jiraPages(`/rest/agile/1.0/board/${id}/issue?${fields}&jql=${jql}`, 'issues');
     }
     const names = new Set(jcols.map(c => c.name)), isNew = !cfg.cols.length;
@@ -1675,15 +1716,17 @@ async function jiraPull(byHand) {
         jStatus.set(key, st);
         if (archivedKeys.has(key)) continue;
         const summary = f.summary || key, list = ordered[jcols.findIndex(c => c.name === to)].querySelector('.list');
+        const other = sameUser(me, f.assignee) ? '' : f.assignee ? f.assignee.displayName || f.assignee.name || 'someone else' : '-';
         let c = byKey(key);
         if (!c) {
           // Back on the board (reassigned to you, back in the sprint): with its tracked time.
           const gi = archive.findIndex(o => o.k === key && o.gone);
           const o = gi >= 0 ? archive.splice(gi, 1)[0] : { k: key };
           delete o.gone; delete o.col; delete o.at;
-          list.append(card({ ...o, t: o.js === summary && o.t ? o.t : shortTitle(summary), js: summary }));
+          list.append(card({ ...o, t: o.js === summary && o.t ? o.t : shortTitle(summary), js: summary, other }));
           continue;
         }
+        if ((c.dataset.other || '') !== other) markOther(c, other);
         if (c.dataset.js !== summary) { c.firstChild.textContent = shortTitle(summary); linkify(c.firstChild); c.dataset.js = summary }
         if (c.parentNode !== list) list.append(c);
       }
@@ -1726,7 +1769,7 @@ async function renderJira() {
     jiBd.value = cur; pickLabel(jiBd);
   };
   opts(jBoards || []);
-  jiLog.checked = !!(jcfg && jcfg.log); jiMine.checked = !!(jcfg && jcfg.mine);
+  jiLog.checked = !!(jcfg && jcfg.log); jiMine.checked = !!jcfg && jcfg.mine !== false;
   document.getElementById('jiLogL').hidden = document.getElementById('jiMineL').hidden = !jcfg;
   document.getElementById('jiNow').disabled = !jcfg;
   jiInfo.textContent = `Connected${jAcct[1] ? ' as ' + jAcct[1] : ''} to ${jAcct[0].replace(/^https:\/\//, '')}` +
@@ -1758,7 +1801,7 @@ jiBd.onchange = () => {
   if (!jiBd.value) jcfg = null; // the cards keep their keys; they just stop syncing
   else {
     const b = (jBoards || []).find(b => b.id === jiBd.value);
-    jcfg = { board: jiBd.value, name: b ? b.name : '', log: false, cols: [], logged: {} };
+    jcfg = { board: jiBd.value, name: b ? b.name : '', mine: true, log: false, cols: [], logged: {} };
     jGen++; jStatus = new Map(); jTouched = new Map();
   }
   sync(); renderSettings();
