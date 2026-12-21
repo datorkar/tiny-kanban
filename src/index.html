@@ -231,6 +231,19 @@ body.dragging,body.dragging *{cursor:grabbing!important}
 #h #cg{position:relative}
 .jbad #cg::after{content:"";position:absolute;right:4px;top:3px;width:6px;height:6px;border-radius:50%;background:var(--red)}
 #st .ji .chk{padding:3px 0}
+/* Asks before time is logged: at the bottom, without taking the focus */
+#lg{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:9;width:max-content;max-width:calc(100% - 20px);display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:7px 9px;background:var(--card);border-radius:7px;box-shadow:0 6px 20px #0005;font:12px/1.35 var(--sys)}
+#lg[hidden],.locked #lg{display:none}
+body:has(#lg:not([hidden])) #msg{bottom:56px}
+#lg span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:210px}
+#lg small{font-size:11px;color:var(--mute)}
+#lg small:empty{display:none}
+#lg input{width:70px;font:inherit;color:inherit;background:var(--bg);border:1px solid #8884;border-radius:4px;padding:3px 6px;outline:none}
+#lg input:focus{border-color:var(--acc)}
+#lg input.bad{border-color:var(--red)}
+#lg button{border:0;border-radius:4px;height:24px;padding:0 9px;font:inherit;cursor:pointer;background:#8883;color:var(--fg)}
+#lg #lgGo{background:var(--acc);color:#fff}
+#lg #lgX{padding:0 5px;background:none;color:var(--mute)}
 #jiNow.busy svg{animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 </style>
@@ -247,6 +260,7 @@ body.dragging,body.dragging *{cursor:grabbing!important}
 <div class="trk" hidden><span id="tmTrk"></span><button id="tmReset" title="Set the tracked time back to zero">Reset</button></div>
 </div>
 <div id="msg" role="status" hidden></div>
+<div id="lg" role="group" aria-label="Log time to Jira" hidden><span id="lgT"></span><input id="lgIn" aria-label="Time to log" spellcheck="false" autocomplete="off"><button id="lgGo">Log</button><button id="lgNo" title="Leave this time out of Jira">Don't log</button><button id="lgX" title="Ask me later">×</button><small id="lgN"></small></div>
 <div id="fl" hidden><input id="flIn" placeholder="Filter cards…" spellcheck="false" aria-label="Filter cards"><span id="flN"></span></div>
 <div id="st" hidden><div class="sb" hidden></div>
 <h3>Board</h3>
@@ -265,7 +279,7 @@ body.dragging,body.dragging *{cursor:grabbing!important}
 <div id="jiOn" hidden>
 <div class="cr bd"><select id="jiBd" aria-label="Jira board"></select><button id="jiNow" title="Sync now"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 0 1-8.9 3.1M3 8a5 5 0 0 1 8.9-3.1"/><path d="M12.2 2.2v2.9H9.3M3.8 13.8v-2.9h2.9"/></svg></button></div>
 <label class="chk" id="jiMineL" hidden><input type="checkbox" id="jiMine"> Only my issues</label>
-<label class="chk" id="jiLogL" hidden><input type="checkbox" id="jiLog"> Log tracked time to Jira</label>
+<label class="chk" id="jiLogL" hidden><input type="checkbox" id="jiLog"> Log tracked time to Jira (asks first)</label>
 <div class="note" id="jiInfo"></div>
 <button class="add-col" id="jiOut">Disconnect</button>
 </div>
@@ -404,7 +418,7 @@ function save() {
   timer = 0;
   const cols = colsData(), bc = document.body.classList;
   beat = Date.now();
-  return persist(JSON.stringify({ at: beat, mini: bc.contains('mini'), locked: bc.contains('locked'), ontop: bc.contains('ontop'), opacity, theme, accent, keys, cols, archive, jira: jcfg || undefined, jlog: Object.keys(jLogged).length || Object.keys(jPend).length ? { logged: jLogged, pend: jPend } : undefined }));
+  return persist(JSON.stringify({ at: beat, mini: bc.contains('mini'), locked: bc.contains('locked'), ontop: bc.contains('ontop'), opacity, theme, accent, keys, cols, archive, jira: jcfg || undefined, jlog: Object.keys(jLogged).length || Object.keys(jPend).length ? { logged: jLogged, sent: jSent, pend: jPend } : undefined }));
 }
 function sync() {
   setTimeout(pushTimers);
@@ -547,9 +561,9 @@ function addColumn(o, before = null) {
 function build(data) {
   jcfg = data && data.jira && data.jira.board ? data.jira : null;
   const jl = data && data.jlog || {};
-  jLogged = jl.logged || jcfg && jcfg.logged || {}; jPend = jl.pend || {}; // (older boards: in jira.logged)
+  jLogged = jl.logged || jcfg && jcfg.logged || {}; jPend = jl.pend || {}; jSent = jl.sent || { ...jLogged }; // (older boards: in jira.logged)
   if (jcfg) delete jcfg.logged;
-  jSkip = new Map(); jBackoff = 0;
+  jSkip = new Map(); jLater = new Map(); jBackoff = 0; hideAsk();
   jWhere = new Map(); jiraFresh();
   const cols = data && Array.isArray(data.cols) && data.cols.length ? data.cols : DEFAULT_COLS;
   // Boards saved before columns were configurable: Doing tracks time.
@@ -1035,12 +1049,13 @@ bdX.onclick = async () => {
   try { await removeBoard(board) } catch (e) { bdErr.textContent = String(e); bdErr.hidden = false; return }
   openBoard('', true);
 };
+const fileName = s => s.replace(/[\/\\:*?"<>|\x00-\x1f]/g, '').replace(/^[.\s]+/, '').trim().slice(0, 40).trim();
 bdIn.onkeydown = async e => {
   e.stopPropagation();
   if (e.key === 'Escape') bdIn.blur();
   if (e.key !== 'Enter') return;
   // the name is also the file name
-  const name = bdIn.value.replace(/[\/\\:*?"<>|\x00-\x1f]/g, '').replace(/^[.\s]+/, '').trim().slice(0, 40);
+  const name = fileName(bdIn.value);
   if (!name) return;
   if (!renaming) { bdIn.hidden = true; return openBoard(name) }
   if (name === board) { bdIn.hidden = true; return }
@@ -1383,7 +1398,7 @@ function openTimer(card, anchor) {
   hint();
   const tracked = elapsed(card);
   TM.querySelector('.trk').hidden = !tracked;
-  const lg = Math.max(0, (card.dataset.k && jLogged[card.dataset.k] || 0) - (+card.dataset.jb || 0));
+  const lg = card.dataset.k && jSent[card.dataset.k];
   document.getElementById('tmTrk').textContent = `Tracked ${fmt(tracked)}` + (lg ? ` · ${fmt(lg)} logged in Jira` : '');
   TM.hidden = false;
   const r = anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : anchor, w = TM.offsetWidth, h = TM.offsetHeight;
@@ -1564,14 +1579,16 @@ addEventListener('keydown', e => { if (e.key === 'Escape' && !st.hidden) hideSet
 // a few words of its summary. Moving a card moves the issue; when Jira won't
 // allow the move the card goes back. Tracked time can be logged on the issue
 // when the card stops (leaves a timed column).
-// The board remembers how much time per issue is in Jira (jLogged), outside undo
-// and whether or not it's linked, so nothing can log time twice. A card's own
-// total is jb + ms: resetting its time sets jb to what was logged by then.
+// Time is only logged after you've checked it (see askLog).
+// The board remembers how much time per issue has been dealt with, logged or not
+// (jLogged), outside undo and whether or not it's linked, so nothing can be
+// logged twice; jSent is what really went to Jira. A card's own total is
+// jb + ms: resetting its time sets jb to what was dealt with by then.
 // A worklog is noted in jPend before it's sent; if no answer comes, Jira is
 // asked whether it arrived before it's sent again.
 var jcfg = null, jWhere = new Map(), jGen = 0, jAcct = null, jMe = null, jBoards = null, jCats = null;
 var jStatus = new Map(), jTouched = new Map(), jPending = new Set(), jQueue = new Map(), jBusy = new Set();
-var jLogged = {}, jPend = {}, jSkip = new Map(), jLogBusy = false, jLogT = 0, jBackoff = 0;
+var jLogged = {}, jSent = {}, jPend = {}, jSkip = new Map(), jLater = new Map(), jAsk = null, jLogBusy = false, jLogT = 0, jBackoff = 0;
 var jQuiet = false, jPulling = -1, jAgain = false, jStop = false, jFails = 0, jNext = 0, jWait = 0, jLastErr = '';
 const jiOff = document.getElementById('jiOff'), jiOn = document.getElementById('jiOn'), jiErr = document.getElementById('jiErr');
 const jiBd = document.getElementById('jiBd'), jiLog = document.getElementById('jiLog'), jiMine = document.getElementById('jiMine'), jiInfo = document.getElementById('jiInfo');
@@ -1675,33 +1692,89 @@ async function jiraMove(key, from, to, before) {
   } finally { jQuiet = false }
 }
 
-// Worklogs: time a card has tracked beyond what's logged, once its clock has stopped.
+// Time tracked beyond what's been dealt with, per issue, once its clock has stopped.
+function jiraTimes() {
+  const total = new Map();
+  for (const o of archive) if (o.k && o.ms && !o.other) total.set(o.k, [(o.jb || 0) + o.ms, o.t]);
+  for (const c of B.querySelectorAll('.list > .card[data-k]')) {
+    if (+c.dataset.since || c.dataset.other) total.delete(c.dataset.k);
+    else total.set(c.dataset.k, [(+c.dataset.jb || 0) + (+c.dataset.ms || 0), c.firstChild.textContent]);
+  }
+  const open = [];
+  for (const [k, [ms, t]] of total) {
+    const un = ms - (jLogged[k] || 0);
+    if (un >= 60e3 && !jPend[k] && !((jSkip.get(k) || 0) > Date.now()) && jLater.get(k) !== ms) open.push({ k, t, un, ms });
+  }
+  return open;
+}
+
+// Ask before logging: how long, which you can change; Log, Don't log, or × to be
+// asked again when the card has tracked more or the app is restarted.
+const LG = document.getElementById('lg'), lgIn = document.getElementById('lgIn');
+const hmText = ms => { const m = Math.round(ms / 60e3); return [m >= 60 && `${Math.floor(m / 60)}h`, m % 60 && `${m % 60}m`].filter(Boolean).join(' ') };
+// "1h 30m", "1h30", "1.5h", "90m" or "90" -> minutes (0 if it's none of those)
+function parseSpent(s) {
+  const m = s.trim().toLowerCase().match(/^(?:(\d+(?:[.,]\d+)?)\s*h)?\s*(?:(\d+)\s*m?)?$/);
+  return m ? Math.round((m[1] ? parseFloat(m[1].replace(',', '.')) * 60 : 0) + (+m[2] || 0)) : 0;
+}
+function hideAsk() { jAsk = null; document.getElementById('lg').hidden = true }
+function askLog() {
+  if (!jcfg || !jcfg.log || !jAcct) return hideAsk();
+  const open = jiraTimes(), same = jAsk && open.find(o => o.k === jAsk.k), o = same || open[0];
+  if (!o) return hideAsk();
+  document.getElementById('lgN').textContent = open.length > 1 ? `${open.length - 1} more` : '';
+  if (same && same.ms === jAsk.ms) return; // already asking: keep what you've typed
+  jAsk = o;
+  const t = document.getElementById('lgT');
+  t.textContent = `${o.k} ${o.t}`; t.title = `Log time on ${o.k}: ${o.t}`;
+  lgIn.value = hmText(o.un); lgIn.classList.remove('bad');
+  LG.hidden = false;
+}
+function answerAsk(log) {
+  if (!jAsk) return;
+  const { k, un, ms } = jAsk, mins = parseSpent(lgIn.value);
+  if (log && !mins) { lgIn.classList.add('bad'); lgIn.title = 'Like 1h 30m, 45m or 90'; return lgIn.focus() }
+  if (log) {
+    jPend[k] = { secs: mins * 60, un, started: new Date(Math.floor(Date.now() / 1000 - mins * 60) * 1000).toISOString().replace('Z', '+0000'), fresh: 1 };
+    jBackoff = 0;
+  } else jLogged[k] = ms; // dealt with, without telling Jira
+  hideAsk(); clearTimeout(timer); timer = setTimeout(save, 120);
+  if (log) jiraLog();
+  askLog();
+}
+document.getElementById('lgGo').onclick = () => answerAsk(true);
+document.getElementById('lgNo').onclick = () => answerAsk(false);
+document.getElementById('lgX').onclick = () => { if (jAsk) jLater.set(jAsk.k, jAsk.ms); hideAsk(); askLog() };
+lgIn.addEventListener('input', () => lgIn.classList.remove('bad'));
+lgIn.addEventListener('keydown', e => {
+  if (e.key === 'Enter') answerAsk(true);
+  else if (e.key === 'Escape') { e.stopPropagation(); lgIn.blur() }
+});
+
+// Sends the worklogs you've confirmed (jPend), then asks about what's left.
 async function jiraLog() {
+  askLog();
   if (!jcfg || !jcfg.log || !jAcct || jStop || jLogBusy || Date.now() < jBackoff) return;
-  const gen = jGen, total = new Map();
-  for (const o of archive) if (o.k && o.ms && !o.other) total.set(o.k, (o.jb || 0) + o.ms);
-  for (const c of B.querySelectorAll('.list > .card[data-k]:not([data-other])')) if (!+c.dataset.since) total.set(c.dataset.k, (+c.dataset.jb || 0) + (+c.dataset.ms || 0));
+  const gen = jGen;
   jLogBusy = true;
   try {
-    for (const [k, ms] of total) {
+    for (let k; (k = Object.keys(jPend)[0]);) {
       if (gen !== jGen || !jcfg || !jcfg.log) return;
-      const un = ms - (jLogged[k] || 0), url = `/rest/api/2/issue/${encodeURIComponent(k)}/worklog`;
-      let p = jPend[k], there = false;
-      if ((!p && un < 60e3) || (jSkip.get(k) || 0) > Date.now()) continue;
+      const p = jPend[k], url = `/rest/api/2/issue/${encodeURIComponent(k)}/worklog`;
+      let there = false;
       try {
-        if (p) { // sent before without hearing back: is it there?
+        if (p.fresh) { delete p.fresh; clearTimeout(timer); await save() }
+        else { // sent before without hearing back: is it there?
           const at = Date.parse(p.started);
           there = ((await jget('GET', url)).worklogs || []).some(w => Date.parse(w.started) === at && w.timeSpentSeconds === p.secs);
-        } else {
-          p = jPend[k] = { secs: Math.round(un / 60e3) * 60, started: new Date(Math.floor((Date.now() - un) / 1000) * 1000).toISOString().replace('Z', '+0000') };
-          clearTimeout(timer); await save();
         }
         if (gen !== jGen) return;
         if (!there) await jget('POST', url, { timeSpentSeconds: p.secs, started: p.started });
         if (gen !== jGen) return; // another board is open now; this one checks again when it's back
-        jLogged[k] = (jLogged[k] || 0) + p.secs * 1000; delete jPend[k]; jSkip.delete(k);
+        jLogged[k] = (jLogged[k] || 0) + (p.un || p.secs * 1000); jSent[k] = (jSent[k] || 0) + p.secs * 1000;
+        delete jPend[k];
         clearTimeout(timer); timer = setTimeout(save, 120);
-        toast(`Logged ${fmt(p.secs * 1000)} on ${k}`, true);
+        toast(`Logged ${hmText(p.secs * 1000)} on ${k}`, true);
       } catch (e) {
         if (gen !== jGen) return;
         toast(`Couldn't log time on ${k}: ${e}`);
@@ -1710,6 +1783,7 @@ async function jiraLog() {
       }
     }
   } finally { jLogBusy = false }
+  askLog();
 }
 
 // All pages of a list; after the first, four at a time. more: what to do past max.
@@ -1867,7 +1941,7 @@ addEventListener('focus', () => jiraAuto(30e3));
 // Settings
 function jiraBoards() {
   const p = jBoards = jBoards || jiraPages('/rest/agile/1.0/board', 'values', 1000, 'stop').then(all => {
-    const list = all.map(b => ({ id: String(b.id), name: b.name + (b.location && b.location.projectKey ? ` (${b.location.projectKey})` : '') }));
+    const list = all.map(b => ({ id: String(b.id), title: b.name, name: b.name + (b.location && b.location.projectKey ? ` (${b.location.projectKey})` : '') }));
     return list.sort((a, b) => a.name.localeCompare(b.name));
   });
   p.catch(() => { if (jBoards === p) jBoards = null });
@@ -1891,7 +1965,7 @@ async function renderJira() {
   document.getElementById('jiNow').disabled = !jcfg;
   jiInfo.textContent = `Connected${jAcct[1] ? ' as ' + jAcct[1] : ''} to ${jAcct[0].replace(/^https:\/\//, '')}` + (jAcct[0].startsWith('http:') ? ' (not encrypted: others on the network could read your token)' : '') +
     (jcfg && jcfg.synced ? ` · synced ${hm(new Date(jcfg.synced))}` : '') +
-    (jcfg ? '' : '. Linking gives this board the Jira board’s columns; best on a new, empty board.');
+    (jcfg ? '' : '. Choosing a Jira board makes a new board here for it; this one stays as it is.');
   if (!jList.length && !jStop) try { jList = await jiraBoards(); if (!pmOpen) opts(jList) } catch (e) { jiErr.textContent = `Couldn't list Jira boards: ${e}`; jiErr.hidden = false }
 }
 document.getElementById('jiGo').onclick = async () => {
@@ -1916,17 +1990,37 @@ document.getElementById('jiOut').onclick = async () => {
 };
 document.getElementById('jiNow').onclick = () => jiraPull(true);
 jiMine.onchange = () => { if (jcfg) { jcfg.mine = jiMine.checked; sync(); jiraPull(true) } };
-jiLog.onchange = () => { if (jcfg) { jcfg.log = jiLog.checked; jBackoff = 0; jSkip = new Map(); sync() } };
-jiBd.onchange = () => {
-  jiErr.hidden = true;
-  if (!jiBd.value) jcfg = null; // the cards keep their keys; they just stop syncing
-  else {
-    const b = jList.find(b => b.id === jiBd.value);
-    jcfg = { board: jiBd.value, name: b ? b.name : '', mine: true, log: false, cols: [] };
-    jiraFresh();
+jiLog.onchange = () => { if (jcfg) { jcfg.log = jiLog.checked; jBackoff = 0; jSkip = new Map(); jLater = new Map(); sync(); jiraLog() } };
+// Linking makes a new board here, named after Jira's, so the open one keeps its
+// columns and cards. If there's already one for that Jira board, it's opened.
+async function boardFor(id, title) {
+  const names = await listBoards();
+  let base = fileName(title) || 'Jira';
+  if (/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(base)) base = 'Jira ' + base; // Windows keeps these names
+  for (let i = 1; ; i++) {
+    const name = i === 1 ? base : `${base.slice(0, 34).trim()} (${i})`, there = names.find(n => n.toLowerCase() === name.toLowerCase());
+    if (!there) return { name, isNew: true };
+    try { if (String(JSON.parse((await invoke('load', { board: there }))[1]).jira.board) === id) return { name: there } } catch (_) {}
   }
-  sync(); renderSettings();
-  if (jcfg) jiraPull(true);
+}
+let linking = false;
+jiBd.onchange = async () => {
+  jiErr.hidden = true;
+  if (!jiBd.value) { jcfg = null; hideAsk(); sync(); return renderSettings() } // the cards keep their keys; they just stop syncing
+  if (linking) return;
+  linking = true;
+  try {
+    const b = jList.find(b => b.id === jiBd.value) || { id: jiBd.value, name: '' };
+    if (timer) { clearTimeout(timer); await save() }
+    const { name, isNew } = await boardFor(b.id, b.title || b.name);
+    await openBoard(name);
+    if (!isNew) return toast(`Opened “${name}”, which is linked to that Jira board`, true);
+    jcfg = { board: b.id, name: b.name, mine: true, log: false, cols: [] };
+    jiraFresh(); sync(); renderSettings();
+    await jiraPull(true);
+    if (jcfg && jcfg.synced) toast(`Made the board “${name}” for it; your other boards are as they were`, true);
+  } catch (e) { jiErr.textContent = String(e); jiErr.hidden = false }
+  finally { linking = false }
 };
 drawSelect(jiBd);
 if (invoke) invoke('jira_account').then(a => { jAcct = a || null; if (!st.hidden) renderSettings(); jiraPull() }, () => {});

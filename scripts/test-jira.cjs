@@ -111,7 +111,42 @@ test("other people's issues", async (p, h, is) => {
   await p.evaluate(() => { jcfg.mine = true }); await h.pull();
   is('and leave no trace in the archive', [await h.board(), await p.evaluate(() => archive.length)], ['To Do:ABC-1 | In Progress:ABC-2 | Done:', 0]);
 });
+test('asking before logging', async (p, h, is) => {
+  const ask = () => p.evaluate(() => LG.hidden ? null : [document.getElementById('lgT').textContent, lgIn.value, document.getElementById('lgN').textContent]);
+  const spent = () => p.evaluate(() => Object.entries(J.worklogs).map(([k, w]) => k + ':' + w.map(x => x.timeSpentSeconds / 60)).join(' '));
+  await p.evaluate(() => { jcfg.log = true; J.issues.push(J.issue('ABC-4', 'Fourth thing', '9', J.me)) }); await h.pull();
+  await p.evaluate(() => { byKey('ABC-1').dataset.ms = 90 * 60e3; byKey('ABC-4').dataset.ms = 60 * 60e3; sync() }); await h.wait(1800);
+  is('shows the time, sends nothing', [await ask(), await h.writes()], [['ABC-1 Fix login button working', '1h 30m', '1 more'], []]);
+  await p.fill('#lgIn', 'soon'); await p.click('#lgGo');
+  is('not a time: not sent', [(await ask())[1], await h.writes()], ['soon', []]);
+  await p.fill('#lgIn', '45m'); await h.pull(); await p.evaluate(() => { sync() }); await h.wait(1700);
+  is('a sync keeps what you typed', (await ask())[1], '45m');
+  await p.click('#lgGo'); await h.wait();
+  is('logs what you typed, asks about the next', [await spent(), await ask()], ['ABC-1:45', ['ABC-4 Fourth thing', '1h', '']]);
+  await p.click('#lgNo'); await p.evaluate(() => { sync() }); await h.wait(1800);
+  is("don't log: not sent, not asked again", [await spent(), await ask()], ['ABC-1:45', null]);
+  await p.evaluate(() => { byKey('ABC-1').dataset.ms = 100 * 60e3; sync() }); await h.wait(1700);
+  is('only the new time is asked about', (await ask())[1], '10m');
+  await p.click('#lgX'); await p.evaluate(() => { sync() }); await h.wait(1700);
+  is('later: quiet for now', await ask(), null);
+  await p.evaluate(() => { byKey('ABC-1').dataset.ms = 105 * 60e3; sync() }); await h.wait(1700);
+  is('until more is tracked', (await ask())[1], '15m');
+  await h.move('ABC-1', 1); await h.wait(1800);
+  is('running again: the question goes', await ask(), null);
+  is('ways to write time', await p.evaluate(() => ['1h 30m', '1h30', '1.5h', '1,5 h', '90', '90m', '2h', '', 'x', '0', '-5'].map(parseSpent)), [90, 90, 90, 90, 90, 90, 120, 0, 0, 0, 0]);
+});
+test('linking makes a board of its own', async (p, h, is) => {
+  const pick = async t => { await p.evaluate(() => { if (st.hidden) cg.onclick(); st.scrollTop = 0 }); await h.wait(); await p.click('#jiBd + .pk'); await p.locator('.pm button', { hasText: t }).click(); await h.wait(700) };
+  await pick('Team board');
+  is('named after it, with its columns', [await p.evaluate(() => board), await h.board()], ['Team board', 'To Do:ABC-1 | In Progress:ABC-2 | Done:']);
+  is('the old one is untouched', await p.evaluate(() => { const d = JSON.parse(store['']); return [d.jira || null, d.cols.map(c => c.name + ':' + c.cards.map(x => x.t))] }), [null, ['Mine:Buy milk', 'Other:']]);
+  await p.evaluate(() => openBoard('')); await h.wait(); await pick('Team board');
+  is('again: opens the same one', await p.evaluate(() => [board, Object.keys(store).sort()]), ['Team board', ['', 'Team board']]);
+  await p.evaluate(() => { store['Another board'] = '{"cols":[]}' }); await pick('Another board');
+  is('a name in use for something else is left alone', await p.evaluate(() => [board, store['Another board']]), ['Another board (2)', '{"cols":[]}']);
+}, { board: { cols: [{ name: 'Mine', cards: [{ t: 'Buy milk' }] }, { name: 'Other', cards: [] }] } });
 test('logging time', async (p, h, is) => {
+  await p.evaluate(() => setInterval(() => { if (jAsk) answerAsk(true) }, 50)); // says yes to everything
   const logged = () => p.evaluate(() => Object.entries(J.worklogs).map(([k, w]) => k + ':' + w.map(x => x.timeSpentSeconds / 60)).join(' '));
   const ms = (k, v) => p.evaluate(([k, v]) => { byKey(k).dataset.ms = v; sync() }, [k, v]);
   await p.evaluate(() => { jcfg.log = true }); await ms('ABC-1', H); await h.wait(1800);
@@ -129,6 +164,7 @@ test('logging time', async (p, h, is) => {
   is('no answer, but it arrived: not sent again', [await logged(), await p.evaluate(() => Object.keys(jPend).length)], ['ABC-1:60,5,10', 0]);
 });
 test('one issue refusing time', async (p, h, is) => {
+  await p.evaluate(() => setInterval(() => { if (jAsk) answerAsk(true) }, 50));
   await p.evaluate(() => { J.noLog = 'ABC-1'; J.issues.push(J.issue('ABC-4', 'Fourth', '9', J.me)) }); await h.pull();
   await p.evaluate(() => { jcfg.log = true; byKey('ABC-1').dataset.ms = byKey('ABC-4').dataset.ms = 36e5; sync() }); await h.wait(1900);
   is("doesn't hold up the others", await p.evaluate(() => Object.keys(J.worklogs).filter(k => J.worklogs[k].length)), ['ABC-4']);
