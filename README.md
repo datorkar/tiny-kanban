@@ -31,7 +31,7 @@ browser.
   check. Web links in cards are clickable. × archives a card, and the trash can at a column's bottom right (click twice) archives the whole column; restore them or delete them for good from settings.
 - **Keyboard:** arrows select a card, <kbd>Shift</kbd>+arrows move it, <kbd>Enter</kbd> edits, <kbd>Del</kbd> archives,
   <kbd>N</kbd> adds a card, <kbd>T</kbd> sets a timer or deadline, <kbd>Ctrl</kbd>+<kbd>F</kbd> or <kbd>/</kbd> filters the board,
-  and <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes the last change (<kbd>⌘</kbd> on Mac).
+  <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes the last change (<kbd>⌘</kbd> on Mac), and <kbd>Esc</kbd> cancels a drag.
 - **Columns:** rename, add, remove, drag to reorder, and choose which columns track time.
 - **Timers and deadlines:** click a card's clock (or the faint one that appears on hover) and type when: `25` or
   `1h30` starts a timer; `15:00`, `1700`, `3pm`, `fri`, `tomorrow 9`, `14/11` or `14 nov 17:00` sets a deadline (day names work
