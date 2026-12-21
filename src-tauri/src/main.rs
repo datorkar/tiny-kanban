@@ -165,6 +165,10 @@ fn delete_board(app: AppHandle, board: String) -> Result<(), String> {
 
 struct Pending(Mutex<Option<Update>>);
 
+/// The Jira version is separate from the regular app: the releases on GitHub
+/// are the regular one, and updating from them would replace this version.
+const SELF_UPDATES: bool = false;
+
 /// Key into latest.json for the way this copy was installed, e.g.
 /// "windows-x86_64-msi", so updates use the same installer type.
 /// None means this copy can't update itself: .rpm installs (the updater
@@ -188,7 +192,7 @@ fn update_target() -> Option<String> {
 /// Returns the new version if one is available (and remembers it for install).
 #[tauri::command]
 async fn check_update(app: AppHandle, pending: State<'_, Pending>) -> Result<Option<String>, String> {
-    if policy::updates_disabled() {
+    if !SELF_UPDATES || policy::updates_disabled() {
         return Ok(None); // managed by IT
     }
     let Some(target) = update_target() else { return Ok(None) };
@@ -463,6 +467,10 @@ fn main() {
         .manage(Passthrough::default())
         .manage(timers::Timers::default())
         .setup(|_app| {
+            jira::adopt_test_data(_app.handle());
+            if let Some(win) = _app.get_webview_window("main") {
+                let _ = win.set_title("Tiny Kanban Jira");
+            }
             if let Some(win) = _app.get_webview_window("main") {
                 efficiency::trim_after_start(win);
             }

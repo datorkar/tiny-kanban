@@ -1,4 +1,8 @@
-# Tiny Kanban
+# Tiny Kanban Jira
+
+> This is the Jira version of [Tiny Kanban](https://github.com/datorkar/tiny-kanban), kept on the `jira-sync` branch.
+> It's a separate app: it installs next to the regular one, with its own boards and settings, and doesn't update
+> itself. Everything below is from the regular app; the Jira part is in [docs/jira.md](docs/jira.md).
 
 <p align="center"><img src="docs/screenshots/board-dark.png" alt="Tiny Kanban board in dark mode" width="560"></p>
 
@@ -46,16 +50,7 @@ browser.
   Both can be changed in settings.
 - **Looks:** system/light/dark theme and four accent colours. No title bar, just a thin strip to drag.
 - **Boards:** pick, make, rename (✎) or delete (×, click twice) boards at the top of settings. One is open at a time.
-- **Jira (test):** connect in settings to Jira Cloud (site, email and API token) or a self-hosted Jira Server / Data
-  Center (its address, e.g. `jira.company.com` or `company.com/jira`, and a personal access token), then link a board
-  to a Jira board. The board takes the Jira board's columns and its issues (the active sprint, or for kanban what
-  isn't done or changed in the last two weeks), by default only the ones assigned to you, each as its key and a few
-  words of the summary. Columns you don't need can be hidden (the eye in settings). Moving a card moves the issue;
-  if Jira doesn't allow the move, the card goes back and says why. Optionally, tracked time is logged on the issue
-  when the card stops. It syncs every two minutes and on ↻. Tiny Kanban only ever moves issues and logs time, and
-  only on issues assigned to you (it checks with Jira first; others' cards are dimmed and stay put): it can't
-  create, edit or delete anything in Jira, and archiving or deleting a card never touches the issue. The token is kept in `jira.json` in the app's data folder, readable
-  only by your user account.
+- **Jira:** see [docs/jira.md](docs/jira.md).
 - **Remembers everything:** board, settings, and window position and size. It can launch at login.
 - **Updates itself** from GitHub Releases (signed); an **Update** button appears when there's a new version.
 
@@ -76,9 +71,9 @@ Windows, choose **More info → Run anyway**. For other Linux distros and Waylan
 self-updates, and what the app does on the machine.
 
 Your main board is saved in `board.json`, and other boards in `boards/<name>.json` next to it:
-- Linux: `~/.local/share/app.tinykanban/`
-- macOS: `~/Library/Application Support/app.tinykanban/`
-- Windows: `%APPDATA%\app.tinykanban\`
+- Linux: `~/.local/share/app.tinykanban.jira/`
+- macOS: `~/Library/Application Support/app.tinykanban.jira/`
+- Windows: `%APPDATA%\app.tinykanban.jira\`
 
 ## Building
 

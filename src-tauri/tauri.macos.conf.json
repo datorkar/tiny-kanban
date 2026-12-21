@@ -1,0 +1,13 @@
+{
+  "productName": "Tiny Kanban Jira",
+  "mainBinaryName": "tiny-kanban-jira",
+  "identifier": "app.tinykanban.jira",
+  "bundle": {
+    "createUpdaterArtifacts": false
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": []
+    }
+  }
+}

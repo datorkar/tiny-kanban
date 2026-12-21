@@ -1,5 +1,9 @@
 # For IT
 
+> **Jira version:** it also talks to the Jira address the user connects to (HTTPS unless they type `http://`), and never to
+> GitHub. Its data is in `app.tinykanban.jira` instead of `app.tinykanban`, its files are named `tiny-kanban-jira`, and
+> the settings for turning off updates don't apply. See [jira.md](jira.md).
+
 Facts and settings for deploying Tiny Kanban on managed machines.
 
 ## What it does on the machine

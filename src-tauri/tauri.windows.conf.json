@@ -1,0 +1,22 @@
+{
+  "productName": "Tiny Kanban Jira",
+  "mainBinaryName": "tiny-kanban-jira",
+  "identifier": "app.tinykanban.jira",
+  "bundle": {
+    "createUpdaterArtifacts": false,
+    "windows": {
+      "nsis": {
+        "installerHooks": null
+      },
+      "wix": {
+        "fragmentPaths": [],
+        "componentRefs": []
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": []
+    }
+  }
+}

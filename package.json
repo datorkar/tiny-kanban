@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "tauri dev",
     "build": "tauri build",
-    "screenshots": "node scripts/screenshots.cjs"
+    "screenshots": "node scripts/screenshots.cjs",
+    "test:jira": "node scripts/test-jira.cjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"

@@ -65,6 +65,11 @@ jobs:
 
       - run: npm ci
 
+      - name: Test
+        if: matrix.name != 'macos-universal'
+        run: cargo test --locked
+        working-directory: src-tauri
+
       # Signs update bundles when the key secret is set; otherwise builds unsigned
       # installers only (fine for CI, but releases need the key for auto-update).
       - name: Build
