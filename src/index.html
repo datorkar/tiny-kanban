@@ -143,27 +143,10 @@ body:not(.dragging) .card:hover .ck{display:block}
 #tm #tmReset{background:#8883;color:var(--fg)}
 /* Links in cards */
 .lk{color:var(--acc);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
-/* Jira: the issue key before the text (opens the issue), and short messages at the bottom */
-.jk{order:-1;flex:none;margin-right:.45em;font-size:.78em;font-weight:600;color:var(--mute);white-space:nowrap;cursor:pointer}
-.jk:hover{color:var(--acc);text-decoration:underline}
-.jk:empty{display:none}
-/* Someone else's issue: shown, but Tiny Kanban won't move it or log time on it */
-.card[data-other]{opacity:.55;cursor:default}
-/* Hidden columns (linked boards): still synced, just not shown */
-.col[data-hide]{display:none}
-#st .vis{width:24px;padding:0;flex:none}
-#st .vis svg{width:14px;height:14px;display:block;margin:auto}
-#st .cr.off input{opacity:.5}
+/* Short messages at the bottom */
 #msg{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:12;width:max-content;max-width:calc(100% - 20px);padding:6px 10px;background:var(--card);color:var(--red);border-radius:7px;box-shadow:0 6px 20px #0005;font:12px/1.35 var(--sys);cursor:default}
 #msg.ok{color:var(--fg)}
 #msg[hidden]{display:none}
-#st .ji input[type=password]{letter-spacing:.1em}
-/* Syncing has stopped or keeps failing: a red dot on the cogwheel */
-#h #cg{position:relative}
-.jbad #cg::after{content:"";position:absolute;right:4px;top:3px;width:6px;height:6px;border-radius:50%;background:var(--red)}
-#st .ji .chk{padding:3px 0}
-#jiNow.busy svg{animation:spin 1s linear infinite}
-@keyframes spin{to{transform:rotate(360deg)}}
 /* Keyboard selection and filter */
 .card.sel{box-shadow:0 0 0 1.5px var(--acc)}
 .card.dim{opacity:.25}
@@ -232,6 +215,24 @@ body.dragging,body.dragging *{cursor:grabbing!important}
 #z{position:fixed;z-index:7;cursor:grab;box-shadow:0 6px 20px #0004;transition:transform .15s ease-out}
 #z[hidden]{display:none}
 .mini .card.drag,.mini .card:has([contenteditable=plaintext-only]),.mini .card:has([contenteditable=true]),.mini .add:focus{font-size:12.5px;font-family:var(--sys)}
+/* Jira: the issue key before the text (opens the issue) */
+.jk{order:-1;flex:none;margin-right:.45em;font-size:.78em;font-weight:600;color:var(--mute);white-space:nowrap;cursor:pointer}
+.jk:hover{color:var(--acc);text-decoration:underline}
+.jk:empty{display:none}
+/* Someone else's issue: shown, but Tiny Kanban won't move it or log time on it */
+.card[data-other]{opacity:.55;cursor:default}
+/* Hidden columns (linked boards): still synced, just not shown */
+.col[data-hide]{display:none}
+#st .vis{width:24px;padding:0;flex:none}
+#st .vis svg{width:14px;height:14px;display:block;margin:auto}
+#st .cr.off input{opacity:.5}
+#st .ji input[type=password]{letter-spacing:.1em}
+/* Syncing has stopped or keeps failing: a red dot on the cogwheel */
+#h #cg{position:relative}
+.jbad #cg::after{content:"";position:absolute;right:4px;top:3px;width:6px;height:6px;border-radius:50%;background:var(--red)}
+#st .ji .chk{padding:3px 0}
+#jiNow.busy svg{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
 </style>
 </head>
 <body>
@@ -353,6 +354,15 @@ async function listBoards() {
   if (invoke) return invoke('boards');
   try { return Object.keys(localStorage).filter(k => k.startsWith('kanban:')).map(k => k.slice(7)).sort((a, b) => a.localeCompare(b)) } catch (_) { return [] }
 }
+
+// Short messages at the bottom of the window: red for problems, plain for good news.
+const msgEl = document.getElementById('msg');
+let msgT = 0;
+function toast(text, ok) {
+  msgEl.textContent = text; msgEl.classList.toggle('ok', !!ok); msgEl.hidden = false;
+  clearTimeout(msgT); msgT = setTimeout(() => { msgEl.hidden = true }, ok ? 2500 : 6000);
+}
+msgEl.onclick = () => { msgEl.hidden = true };
 
 // The DOM is the model: read it back, update counts, save (debounced).
 // Cards save as { t: text, ms: time tracked so far, since: when the current
@@ -922,7 +932,7 @@ function pickOpen(sel, btn) {
   menu.style.minWidth = btn.offsetWidth + 'px'; menu.style.maxWidth = st.clientWidth - btn.offsetLeft - 6 + 'px';
   st.append(menu);
   btn.classList.add('open'); btn.setAttribute('aria-expanded', 'true');
-  pmOpen = { menu, btn, items, hi: Math.max(0, sel.selectedIndex) };
+  pmOpen = { menu, btn, items, hi: Math.max(0, sel.selectedIndex), typed: '', at: 0 };
   const hl = i => { pmOpen.hi = i; items.forEach((it, j) => it.classList.toggle('hi', j === i)); items[i] && items[i].scrollIntoView({ block: 'nearest' }) };
   pmOpen.hl = hl; hl(pmOpen.hi);
   menu.addEventListener('pointermove', e => { const i = items.indexOf(e.target.closest('button')); if (i >= 0 && i !== pmOpen.hi) hl(i) });
@@ -942,7 +952,13 @@ function drawSelect(sel) {
     const n = pmOpen.items.length;
     if (e.key === 'ArrowDown') { e.preventDefault(); pmOpen.hl((pmOpen.hi + 1) % n) }
     else if (e.key === 'ArrowUp') { e.preventDefault(); pmOpen.hl((pmOpen.hi - 1 + n) % n) }
-    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pmOpen.items[pmOpen.hi].click() }
+    else if (e.key === 'Enter' || (e.key === ' ' && !(pmOpen.typed && Date.now() - pmOpen.at < 1000))) { e.preventDefault(); pmOpen.items[pmOpen.hi].click() }
+    else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) { // type to find an option
+      e.preventDefault();
+      pmOpen.typed = (Date.now() - pmOpen.at < 1000 ? pmOpen.typed : '') + e.key.toLowerCase(); pmOpen.at = Date.now();
+      const names = pmOpen.items.map(it => it.textContent.toLowerCase()), i = names.findIndex(n => n.startsWith(pmOpen.typed)), j = i >= 0 ? i : names.findIndex(n => n.includes(pmOpen.typed));
+      if (j >= 0) pmOpen.hl(j);
+    }
     else if (e.key === 'Escape' || e.key === 'Tab') { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation() } pickClose(e.key === 'Escape') }
   });
   new MutationObserver(() => pickLabel(sel)).observe(sel, { childList: true, subtree: true, attributes: true });
@@ -1500,25 +1516,6 @@ document.getElementById('stAdd').onclick = () => {
 addEventListener('pointerdown', e => { if (!st.hidden && !st.contains(e.target) && !cg.contains(e.target)) hideSettings() }, true);
 addEventListener('keydown', e => { if (e.key === 'Escape' && !st.hidden) hideSettings() });
 
-const up = document.getElementById('up');
-async function checkUpdate() {
-  try {
-    const v = await invoke('check_update');
-    if (v) { up.textContent = 'Update to ' + v; up.hidden = false; }
-  } catch (_) {}
-}
-up.onclick = async () => {
-  up.disabled = true; up.textContent = 'Updating…';
-  await jiraSettle();
-  if (timer) { clearTimeout(timer); await save(); }
-  try { await invoke('install_update') }
-  catch (e) { up.textContent = 'Update failed'; up.title = String(e); up.disabled = false; }
-};
-if (invoke) {
-  setTimeout(checkUpdate, 3000); setInterval(checkUpdate, 6 * 3600e3);
-  invoke('updates_disabled').then(off => { document.getElementById('managed').hidden = !off });
-}
-
 // Jira sync (desktop app only). A board linked to a Jira board gets Jira's
 // columns and the issues on it: the active sprint (scrum) or what's not done or
 // changed in the last two weeks (kanban). Each issue is a card with its key and
@@ -1536,13 +1533,6 @@ var jLogged = {}, jPend = {}, jSkip = new Map(), jLogBusy = false, jLogT = 0, jB
 var jQuiet = false, jPulling = -1, jAgain = false, jStop = false, jFails = 0, jNext = 0, jWait = 0, jLastErr = '';
 const jiOff = document.getElementById('jiOff'), jiOn = document.getElementById('jiOn'), jiErr = document.getElementById('jiErr');
 const jiBd = document.getElementById('jiBd'), jiLog = document.getElementById('jiLog'), jiMine = document.getElementById('jiMine'), jiInfo = document.getElementById('jiInfo');
-const msgEl = document.getElementById('msg');
-let msgT = 0;
-function toast(text, ok) {
-  msgEl.textContent = text; msgEl.classList.toggle('ok', !!ok); msgEl.hidden = false;
-  clearTimeout(msgT); msgT = setTimeout(() => { msgEl.hidden = true }, ok ? 2500 : 6000);
-}
-msgEl.onclick = () => { msgEl.hidden = true };
 
 // A failed request throws { kind, msg } from the Rust side (see Fail in jira.rs).
 function jget(method, path, body) {
@@ -1896,8 +1886,29 @@ jiBd.onchange = () => {
   sync(); renderSettings();
   if (jcfg) jiraPull(true);
 };
-drawSelect(bdSel); drawSelect(jiBd);
+drawSelect(jiBd);
 if (invoke) invoke('jira_account').then(a => { jAcct = a || null; if (!st.hidden) renderSettings(); jiraPull() }, () => {});
+
+const up = document.getElementById('up');
+async function checkUpdate() {
+  try {
+    const v = await invoke('check_update');
+    if (v) { up.textContent = 'Update to ' + v; up.hidden = false; }
+  } catch (_) {}
+}
+up.onclick = async () => {
+  up.disabled = true; up.textContent = 'Updating…';
+  await jiraSettle();
+  if (timer) { clearTimeout(timer); await save(); }
+  try { await invoke('install_update') }
+  catch (e) { up.textContent = 'Update failed'; up.title = String(e); up.disabled = false; }
+};
+if (invoke) {
+  setTimeout(checkUpdate, 3000); setInterval(checkUpdate, 6 * 3600e3);
+  invoke('updates_disabled').then(off => { document.getElementById('managed').hidden = !off });
+}
+
+drawSelect(bdSel);
 
 // Load
 (async () => {
