@@ -71,6 +71,9 @@ pub fn set_timers(app: AppHandle, state: State<'_, Timers>, list: Vec<Timer>) {
 
 /// Shows the OS notification; false if it couldn't be delivered.
 fn notify(app: &AppHandle, title: &str, text: &str) -> bool {
+    // Linux desktops read simple markup in the text, so show < and & as typed.
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let text = &text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
     let mut n = notify_rust::Notification::new();
     n.summary(title).body(text).auto_icon();
     #[cfg(windows)]

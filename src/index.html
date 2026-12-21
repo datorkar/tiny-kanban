@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Tiny Kanban Jira</title>
 <style>
-:root{--sys:system-ui,-apple-system,"Segoe UI",sans-serif;--bg:#f4f4f5;--col:#e9e9ec;--card:#fff;--fg:#1c1c1f;--mute:#77777f;--acc:#4f6ef7;--red:#e5484d;--sh:0 1px 2px #0002;color-scheme:light dark}
+:root{--sys:system-ui,-apple-system,"Segoe UI",sans-serif;--bg:#f4f4f5;--col:#e9e9ec;--card:#fff;--fg:#1c1c1f;--mute:#67676f;--acc:#4f6ef7;--red:#e5484d;--sh:0 1px 2px #0002;color-scheme:light dark}
 /* Theme: follows the system unless set to light or dark in settings */
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#18181b;--col:#232327;--card:#2e2e33;--fg:#ececf1;--mute:#8d8d96;--sh:0 1px 2px #0006;color-scheme:dark}}
 :root[data-theme=dark]{--bg:#18181b;--col:#232327;--card:#2e2e33;--fg:#ececf1;--mute:#8d8d96;--sh:0 1px 2px #0006;color-scheme:dark}
@@ -326,13 +326,25 @@ if (win) win.onCloseRequested(async () => { await jiraSettle(); clearTimeout(tim
 // The board settings (theme, opacity and so on) are saved into whichever is open.
 let board = '';
 const lsKey = b => b ? 'kanban:' + b : 'kanban';
-function persist(json) {
-  if (invoke) return invoke('save', { data: json, board });
-  else try { localStorage.setItem(lsKey(board), json) } catch (_) {}
+// Never throws (closing the window waits for it); says so when it can't save.
+// unread: the board's file couldn't be read, so it isn't overwritten either.
+let unread = false, saveFailed = false;
+async function persist(json) {
+  if (unread) return;
+  if (invoke) {
+    try { await invoke('save', { data: json, board }); saveFailed = false }
+    catch (e) { if (!saveFailed) toast(`Couldn't save the board: ${e}`); saveFailed = true }
+  } else try { localStorage.setItem(lsKey(board), json) } catch (_) {}
 }
 // Without a name: the board that was open last.
 async function loadBoard(name) {
-  if (invoke) { const [b, text] = await invoke('load', name === undefined ? {} : { board: name }); board = b; return text }
+  unread = false;
+  if (invoke) {
+    const [b, text, err] = await invoke('load', name === undefined ? {} : { board: name });
+    board = b; unread = !!err;
+    if (err) toast(`Couldn't read this board, so changes aren't saved. Restart to try again. (${err})`);
+    return text;
+  }
   try {
     if (name === undefined) { name = localStorage.getItem('kanban-board') || ''; if (localStorage.getItem(lsKey(name)) === null) name = '' }
     else localStorage.setItem('kanban-board', name);
@@ -401,8 +413,8 @@ function sync() {
   track();
   // Undo: remember the board as it was before each change. Typing a column
   // name in settings counts as one step.
-  const cur = JSON.stringify({ cols: colsData(), archive });
-  if (lastBoard !== null && cur !== lastBoard && !restoring) {
+  const cur = snapshot();
+  if (lastBoard !== null && !sameSnap(cur, lastBoard) && !restoring) {
     const typingName = document.activeElement && document.activeElement.matches('#stc input');
     if (!typingName || Date.now() - lastPush > 800) { undos.push(lastBoard); if (undos.length > 50) undos.shift() }
     lastPush = Date.now();
@@ -411,12 +423,20 @@ function sync() {
   jiraAfterSync();
   if (!FL.hidden) applyFilter();
   if (sel && !sel.isConnected) sel = null;
-  lists.forEach(thumb);
-  indexWords();
+  thumbs();
+  words = null; // the autocomplete index is made again when it's needed
   lists.forEach((l, i) => counts[i].textContent = l.children.length || '');
   clearTimeout(timer);
   timer = setTimeout(save, 120);
 }
+
+// A snapshot for undo: the columns and the archive as text. The archive rarely
+// changes, so snapshots share one copy of it.
+function snapshot() {
+  const cols = JSON.stringify(colsData()), arch = JSON.stringify(archive);
+  return { cols, archive: lastBoard && lastBoard.archive === arch ? lastBoard.archive : arch };
+}
+const sameSnap = (a, b) => a.cols === b.cols && a.archive === b.archive;
 
 function card(v) {
   const o = typeof v === 'string' ? { t: v } : v, c = document.createElement('div');
@@ -617,6 +637,7 @@ addEventListener('pointermove', e => {
     d.ph = document.createElement('div');
     d.ph.className = 'ph';
     d.ph.style.height = cr.height + 'px';
+    d.home = d.c.parentNode; d.next = d.c.nextElementSibling;
     d.c.replaceWith(d.ph);
     d.c.style.width = r.width + 'px';
     d.c.classList.add('drag');
@@ -642,6 +663,12 @@ addEventListener('pointermove', e => {
   });
 });
 
+// Esc while dragging puts the card back where it was.
+addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || !d || !d.on) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  d.home.insertBefore(d.ph, d.next && d.next.parentNode === d.home ? d.next : null); end();
+}, true);
 function end() {
   if (!d) return;
   if (d.on) {
@@ -703,12 +730,17 @@ Z.addEventListener('click', e => {
 Z.addEventListener('dblclick', () => { const c = zc; hideZoom(); edit(c && c.querySelector('.t')) });
 Z.addEventListener('wheel', e => { const l = zc && zc.parentNode; hideZoom(); if (l) l.scrollBy(0, e.deltaY) }, { passive: true });
 addEventListener('pointercancel', end);
+// A file or link dropped on the window would open in place of the board.
+for (const t of ['dragover', 'drop']) addEventListener(t, e => {
+  const f = e.target.closest && e.target.closest('input, [contenteditable=true], [contenteditable=plaintext-only]');
+  if (!f || [...e.dataTransfer.types].includes('Files')) e.preventDefault();
+});
 addEventListener('blur', end);
 
 // Autocomplete: offer words already on the board as faint ghost text after
 // the caret. Tab or → accepts. Only at the end of the text being typed.
 const G = document.getElementById('g'), WORD = /[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu;
-let words = [], sugg = '', measure;
+let words = null, sugg = '', measure;
 function indexWords() {
   const n = new Map();
   for (const t of B.querySelectorAll('.t'))
@@ -743,6 +775,7 @@ function suggest(el) {
   if (caret !== text.length) return;
   const m = text.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*$/u);
   if (!m || m[0].length < 2) return;
+  if (!words) indexWords();
   const p = m[0].toLowerCase(), w = words.find(w => w.length > p.length && w.toLowerCase().startsWith(p));
   if (!w) return;
   if (input) {
@@ -799,16 +832,21 @@ addEventListener('resize', () => { if (document.body.classList.contains('locked'
 // settings panel has it inside, where it scrolls along and needs scrollTop added.
 function thumbOf(l) { return l === st ? st.firstElementChild : l.nextElementSibling }
 function scrollerOf(sb) { return sb.parentNode === st ? st : sb.previousElementSibling }
-function thumb(l) {
-  const sb = thumbOf(l), { scrollTop: t, scrollHeight: sh, clientHeight: ch } = l;
+function thumb(l) { paintThumb(measureThumb(l)) }
+function measureThumb(l) { return [l, l.scrollTop, l.scrollHeight, l.clientHeight, l === st ? l.scrollTop : l.offsetTop] }
+// All columns, once per frame: measure first, then draw, so the page is laid out once.
+let thumbRaf = 0;
+function thumbs() { thumbRaf = thumbRaf || requestAnimationFrame(() => { thumbRaf = 0; lists.map(measureThumb).forEach(paintThumb) }) }
+function paintThumb([l, t, sh, ch, base]) {
+  const sb = thumbOf(l);
   if (sh <= ch + 1) { sb.hidden = true; return; }
-  const h = Math.max(16, ch * ch / sh), base = l === st ? t : l.offsetTop;
+  const h = Math.max(16, ch * ch / sh);
   sb.hidden = false;
   sb.style.height = h + 'px';
   sb.style.transform = `translateY(${base + t / (sh - ch) * (ch - h)}px)`;
 }
-addEventListener('resize', () => lists.forEach(thumb));
-B.addEventListener('transitionend', () => lists.forEach(thumb)); // mini-mode size change
+addEventListener('resize', thumbs);
+B.addEventListener('transitionend', thumbs); // mini-mode size change
 B.addEventListener('input', e => { const l = e.target.closest('.list'); if (l) thumb(l) }); // editing grows a card
 addEventListener('pointerdown', e => {
   const sb = e.target.closest('.sb');
@@ -1131,12 +1169,11 @@ let undos = [], lastBoard = null, lastPush = 0, restoring = false;
 function undo() {
   const snap = undos.pop();
   if (!snap) return;
-  const data = JSON.parse(snap);
   hideZoom(); hideTimer(); select(null);
   restoring = true;
   B.replaceChildren();
-  for (const c of data.cols) addColumn(c);
-  archive = data.archive || [];
+  for (const c of JSON.parse(snap.cols)) addColumn(c);
+  archive = JSON.parse(snap.archive);
   sync();
   restoring = false; lastPush = 0;
   if (!st.hidden) renderSettings();
@@ -1477,7 +1514,7 @@ function archived(c) {
   c.remove();
 }
 const arl = document.getElementById('arl'), arAll = document.getElementById('arAll');
-arl.addEventListener('scroll', () => thumb(arl));
+arl.addEventListener('scroll', () => { if (arl.scrollTop + arl.clientHeight > arl.scrollHeight - 200) moreArchive(); thumb(arl) });
 st.addEventListener('scroll', () => thumb(st));
 addEventListener('resize', () => { if (!st.hidden) thumb(st) });
 function renderArchive() {
@@ -1485,8 +1522,14 @@ function renderArchive() {
   document.getElementById('arN').textContent = archive.length ? `(${archive.length})` : '';
   document.getElementById('arNone').hidden = archive.length > 0;
   arAll.hidden = !archive.length; arAll.textContent = 'Delete all permanently'; arAll.dataset.sure = '';
-  archive.forEach((o, i) => {
-    const r = document.createElement('div');
+  moreArchive();
+  thumb(arl); if (!st.hidden) thumb(st);
+}
+// The next 60 rows; more are added as the list is scrolled.
+function moreArchive() {
+  const n = arl.children.length;
+  archive.slice(n, n + 60).forEach((o, j) => {
+    const i = n + j, r = document.createElement('div');
     r.className = 'ar';
     r.innerHTML = '<div class="at"><span class="tx"></span><small></small></div><button title="Restore to its column">↺</button><button title="Delete permanently">×</button>';
     r.querySelector('.tx').textContent = r.querySelector('.tx').title = o.t;
@@ -1499,7 +1542,6 @@ function renderArchive() {
     r.children[2].onclick = () => { archive.splice(i, 1); sync(); renderArchive(); };
     arl.append(r);
   });
-  thumb(arl); if (!st.hidden) thumb(st);
 }
 arAll.onclick = () => {
   if (!arAll.dataset.sure) { arAll.dataset.sure = '1'; arAll.textContent = `Click again to delete ${archive.length} card${archive.length > 1 ? 's' : ''}`; return; }

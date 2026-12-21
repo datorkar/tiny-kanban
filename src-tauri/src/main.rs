@@ -7,7 +7,7 @@ mod timers;
 
 use std::{
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
@@ -35,6 +35,14 @@ fn valid_name(name: &str) -> bool {
         && n.chars().count() <= 40
         && !n.starts_with('.')
         && !n.chars().any(|c| c.is_control() || r#"/\:*?"<>|"#.contains(c))
+        && !reserved(n)
+}
+
+/// Names Windows keeps for devices, with any extension: "con.json" is the console.
+fn reserved(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or_default().trim_end().to_ascii_lowercase();
+    let numbered = |p: &str| stem.strip_prefix(p).is_some_and(|n| n.len() == 1 && n != "0" && n.chars().all(|c| c.is_ascii_digit()));
+    ["con", "prn", "aux", "nul"].contains(&stem.as_str()) || numbered("com") || numbered("lpt")
 }
 
 /// The main board is board.json, as before; other boards are boards/<name>.json.
@@ -70,15 +78,19 @@ fn boards(app: AppHandle) -> Vec<String> {
     names
 }
 
-/// Loads a board and returns [name, json]. Without a name it opens the board
+/// Loads a board and returns [name, json, error]. An error means the file is
+/// there but couldn't be read; the page then leaves it alone. Without a name it opens the board
 /// that was open last (the main board if that file is gone); with one, that
 /// board becomes the one to open next time. A damaged file (cut short by a
 /// power cut, or edited by hand) is never overwritten: it's kept as
 /// <file>.corrupt-<unix time> and the daily backup is used instead, if there
 /// is one. A good file is copied to <file>.bak at most once a day.
 #[tauri::command]
-fn load(app: AppHandle, board: Option<String>) -> (String, String) {
-    let Ok(dir) = data_dir(&app) else { return Default::default() };
+fn load(app: AppHandle, board: Option<String>) -> (String, String, Option<String>) {
+    let dir = match data_dir(&app) {
+        Ok(d) => d,
+        Err(e) => return (board.unwrap_or_default(), String::new(), Some(e)),
+    };
     let last = dir.join("last-board");
     let board = match board {
         Some(b) => {
@@ -90,18 +102,26 @@ fn load(app: AppHandle, board: Option<String>) -> (String, String) {
             .filter(|b| board_path(&app, b).is_ok_and(|p| p.exists()))
             .unwrap_or_default(),
     };
-    let text = board_path(&app, &board).map(|p| read_board(&p)).unwrap_or_default();
-    (board, text)
+    match board_path(&app, &board).and_then(|p| read_board(&p)) {
+        Ok(text) => (board, text, None),
+        Err(e) => (board, String::new(), Some(e)),
+    }
 }
 
-fn read_board(path: &PathBuf) -> String {
-    let Ok(text) = fs::read_to_string(path) else { return String::new() };
+fn read_board(path: &Path) -> Result<String, String> {
+    let bytes = match fs::read(path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(String::new()), // a new board
+        Err(e) => return Err(e.to_string()), // locked by another program, no permission…
+    };
+    // Not text at all counts as damaged too.
+    let text = String::from_utf8(bytes).unwrap_or_default();
     let backup = path.with_extension("json.bak");
     if !is_json(&text) {
         let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        let _ = fs::rename(path, path.with_file_name(format!("{name}.corrupt-{secs}")));
-        return fs::read_to_string(&backup).ok().filter(|b| is_json(b)).unwrap_or_default();
+        fs::rename(path, path.with_file_name(format!("{name}.corrupt-{secs}"))).map_err(|e| e.to_string())?;
+        return Ok(fs::read_to_string(&backup).ok().filter(|b| is_json(b)).unwrap_or_default());
     }
     let stale = fs::metadata(&backup)
         .and_then(|m| m.modified())
@@ -110,7 +130,7 @@ fn read_board(path: &PathBuf) -> String {
     if stale {
         let _ = fs::copy(path, &backup);
     }
-    text
+    Ok(text)
 }
 
 /// Writes atomically: to a temporary file, flushed to disk, then renamed over
@@ -214,7 +234,8 @@ async fn install_update(app: AppHandle, pending: State<'_, Pending>) -> Result<(
     if policy::updates_disabled() {
         return Err("Updates are managed by your organisation".into());
     }
-    let update = pending.0.lock().unwrap().take().ok_or("No update available")?;
+    // Kept, so a failed download can be tried again.
+    let update = pending.0.lock().unwrap().clone().ok_or("No update available")?;
     update
         .download_and_install(|_, _| {}, || {})
         .await
@@ -526,4 +547,36 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("failed to run tiny-kanban");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn board_names() {
+        for ok in ["Work", "Q1 plan", "café ☕", "console", "com", "com10", "v1.2"] {
+            assert!(valid_name(ok), "{ok}");
+        }
+        for bad in ["", " x", "../x", "a/b", "a\\b", ".hidden", "a:b", "con", "NUL", "com1", "Lpt9.old", "aux.txt"] {
+            assert!(!valid_name(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn reading_boards() {
+        let dir = std::env::temp_dir().join(format!("tiny-kanban-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("board.json");
+        assert_eq!(read_board(&p), Ok(String::new())); // no file yet: a new board
+        fs::write(&p, "{\"cols\":[]}").unwrap();
+        assert_eq!(read_board(&p).as_deref(), Ok("{\"cols\":[]}")); // and makes the backup
+        fs::write(&p, [0xff, 0xfe, 0x00]).unwrap();
+        assert_eq!(read_board(&p).as_deref(), Ok("{\"cols\":[]}")); // damaged: the backup…
+        assert!(!p.exists()); // …and the damaged file is set aside
+        assert!(fs::read_dir(&dir).unwrap().flatten().any(|e| e.file_name().to_string_lossy().contains(".corrupt-")));
+        fs::create_dir(&p).unwrap(); // there, but can't be read
+        assert!(read_board(&p).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
