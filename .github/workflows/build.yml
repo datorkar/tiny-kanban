@@ -17,7 +17,23 @@ permissions:
   contents: read
 
 jobs:
+  # Stops before building if CHANGELOG.md doesn't cover this version.
+  changelog:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            version=${GITHUB_REF#refs/tags/v}
+          else
+            version=$(jq -r .version src-tauri/tauri.conf.json)
+          fi
+          python3 .github/scripts/changelog.py "$version"
+
   build:
+    needs: changelog
     strategy:
       fail-fast: false
       matrix:
@@ -160,10 +176,17 @@ jobs:
         with:
           subject-path: out/*
 
+      # This version's part of CHANGELOG.md becomes the release notes.
+      - name: Release notes
+        env:
+          TAG: ${{ steps.tag.outputs.name }}
+        run: python3 .github/scripts/changelog.py "$TAG" > notes.md
+
       - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           tag_name: ${{ steps.tag.outputs.name }}
           name: Tiny Kanban ${{ steps.tag.outputs.name }}
           target_commitish: ${{ github.sha }}
-          generate_release_notes: true
+          body_path: notes.md
+          generate_release_notes: true # adds the link to all changes below the notes
           files: out/*

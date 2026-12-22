@@ -16,7 +16,8 @@ npm run build   # release bundles in src-tauri/target/release/bundle
 - `src-tauri/src/efficiency.rs`: power saving while the window isn't focused.
 - `src-tauri/tauri.conf.json`: window, bundle and updater configuration.
 
-Branches: work happens on `develop`, and `main` is what gets released.
+Branches: work happens on `develop`, and `main` is what gets released. Add changes people will notice to
+**Unreleased** in `CHANGELOG.md` as you make them.
 
 ## CI
 
@@ -26,8 +27,10 @@ GitHub Actions builds Linux (`.deb`, `.rpm`), Windows (`.msi`, `.exe`) and macOS
 ## Releasing
 
 1. Bump `version` in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`.
-2. Run `npm run screenshots` to refresh `docs/screenshots` (needs Playwright with Chromium), and commit them.
-3. Either push a `v<version>` tag, or go to **Actions → Build → Run workflow** on `main` and tick
+2. In `CHANGELOG.md`, rename **Unreleased** to `<version> (<date>)` and add a new, empty **Unreleased** above it.
+   That section becomes the release notes; the build stops if the version has none.
+3. Run `npm run screenshots` to refresh `docs/screenshots` (needs Playwright with Chromium), and commit them.
+4. Either push a `v<version>` tag, or go to **Actions → Build → Run workflow** on `main` and tick
    **Publish a GitHub Release**. That tags `v<version>` itself. Releases are only published from `main` or a `v*`
    tag; ticking the box on another branch builds without releasing.
 

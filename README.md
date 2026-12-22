@@ -51,7 +51,8 @@ browser.
 
 ## Install
 
-Download the latest version from [**Releases**](https://github.com/datorkar/tiny-kanban/releases/latest):
+Download the latest version from [**Releases**](https://github.com/datorkar/tiny-kanban/releases/latest)
+([what's new](CHANGELOG.md)):
 
 | OS | File |
 |---|---|
